@@ -154,6 +154,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, .photo-btn:fo
 .loc-txt b { font-size: 0.95rem; font-weight: 600; }
 .loc-go { font-size: 0.8rem; opacity: .8; }
 .where-sub { font-size: 0.82rem; color: var(--ink-soft); }
+.where-me:empty { display: none; }
 .where-me { margin: 0; font-size: 0.8rem; color: var(--ink-soft); line-height: 1.5; }
 .wish-progress { margin: 0 2px; font-size: 0.88rem; color: var(--ink-soft); }
 .wish-progress:empty { display: none; }
@@ -2708,7 +2709,7 @@ function drawWhere() {
     $("whereMap").replaceChildren();
   }
   $("whereMe").textContent = on
-    ? (locLastErr ? "⚠️ " + locLastErr + " · " : "") + "내 위치가 " + name + "님께 보이고 있어요" + (myLoc && myLoc.at ? " · " + ago(tms(myLoc.at)) + " 보냄" : "") + ". 공책을 열 때, 그리고 열어 둔 동안 1시간마다 보내져요."
+    ? (locLastErr ? "⚠️ " + locLastErr : "")   // 켜져 있을 때는 문제가 있을 때만 알려 줌
     : "켜면 공책을 열어 둔 동안 내 위치가 " + name + "님께 보여요. 끄면 보냈던 위치도 바로 지워져요.";
 }
 setInterval(() => { if (me && view === "together" && document.visibilityState === "visible") drawWhere(); }, 60000);
