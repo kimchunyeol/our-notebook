@@ -183,6 +183,8 @@ button.mood { -webkit-appearance: none; appearance: none; font-family: var(--f-u
 .letter::before { content: ""; position: absolute; left: 10px; top: 16px; bottom: 16px; width: 2px; border-radius: 2px; background: var(--pen); }
 .letter.them::before { background: var(--rose); }
 .letter.unread { border-color: var(--rose); }
+.chip.read-chip { background: rgba(47, 163, 107, .12); color: #23845A; }
+.chip.unread-chip { background: var(--line); color: var(--ink-soft); }
 /* 옆으로 밀어서 넘어갈 때 */
 @media (prefers-reduced-motion: no-preference) {
   .slide-in-right { animation: slideR .24s ease-out; }
@@ -731,6 +733,28 @@ const dispTime = (l) => isOpenedCapsule(l) ? Math.max(tms(l.createdAt), l.openAt
 const readKeyOf = (item) => isOpenedCapsule(item) ? item.id + ":open" : item.id;
 const isNew = (item) => item.author !== me.uid && item.createdAt && dispTime(item) > seenBefore && !readIds.has(readKeyOf(item));
 const countNew = (item) => isNew(item) && !ackIds.has(readKeyOf(item));
+// ---- 상대가 내 글을 읽었는지 ----
+// 상대 글을 펼치면 people/{내 uid}.lettersRead[글 id] = 읽은 시각 을 남김 → 쓴 사람 화면에 "읽음"
+// 이 기능을 넣은 뒤에 쓴 글부터 "안 읽음"을 보여 줌 (그 전 글은 기록이 없어서)
+const READ_FEATURE_AT = Date.parse("2026-11-29T00:00:00+09:00");
+function recordLetterRead(l) {
+  if (!me || l.author === me.uid || isSealed(l)) return;
+  const mine = people[me.uid] && people[me.uid].lettersRead;
+  if (mine && mine[l.id]) return;
+  setDoc(doc(db, "people", me.uid), { lettersRead: { [l.id]: serverTimestamp() } }, { merge: true }).catch(() => {});
+}
+function readChip(l) {
+  const oid = otherId(); if (!oid) return null;
+  const r = people[oid] && people[oid].lettersRead && people[oid].lettersRead[l.id];
+  if (r) {
+    const t = tms(r);
+    const when = fmtDay(t) === fmtDay(Date.now()) ? fmtTime(t) : fmtMonthDay(t) + " " + fmtTime(t);
+    return el("span", "chip read-chip", "읽음 · " + when);
+  }
+  if (isSealed(l)) return null;
+  if (tms(l.createdAt) < READ_FEATURE_AT) return null;
+  return el("span", "chip unread-chip", "안 읽음");
+}
 
 // ---- 지금 들어와 있는지 (접속 표시) ----
 // 공책을 보고 있는 동안 1분마다 "여기 있어요"를 기록하고, 닫으면 "나갔어요"를 기록
@@ -2609,6 +2633,7 @@ function render() {
     else if (opened) top.append(el("span", "chip capsule-chip", "💌 타임캡슐"));
     if (unread) top.append(el("span", "chip", sealedForMe ? "타임캡슐 도착" : opened ? "오늘 열렸어요" : "새 글"));
     else if (newReply) top.append(el("span", "chip", "새 답글"));
+    if (mine) { const rc = readChip(l); if (rc) top.append(rc); }
     const firstLine = (l.body || "").split("\n").find((s) => s.trim()) || "";
     const ttl = sealedForMe
       ? el("span", "sum-title", nameOf(l.author) + "님의 타임캡슐 편지")
@@ -2625,6 +2650,7 @@ function render() {
       if (openIds.has(l.id)) openIds.delete(l.id);
       else {
         openIds.add(l.id);
+        recordLetterRead(l);
         // 펼쳐서 읽었으니 이 글과 답글의 "새" 표시를 없앰
         if (unread || newReply) { readIds.add(readKeyOf(l)); myReplies.forEach((r) => readIds.add(r.id)); saveRead(); }
       }
