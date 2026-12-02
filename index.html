@@ -1146,7 +1146,7 @@ function startSession(u) {
       else {
         render();
         // 대화 목록에 보이는 것(이름, 읽음 표시)이 바뀐 경우에만 다시 그림
-        const key = Object.entries(people).map(([id, p]) => id + ":" + (p.name || "") + ":" + (p.chatReadAt ? tms(p.chatReadAt) : 0) + ":" + (p.locOn ? 1 : 0) + ":" + ((p.loc && p.loc.place) || "") + ":" + (p.loc && p.loc.at ? Math.floor(tms(p.loc.at) / 600000) : 0)).sort().join("|");
+        const key = Object.entries(people).map(([id, p]) => id + ":" + (p.name || "") + ":" + (p.chatReadAt ? tms(p.chatReadAt) : 0)).sort().join("|");
         if (key !== lastChatKey) { lastChatKey = key; renderChat(); } else syncChatHead();
       }
     }
@@ -2138,6 +2138,24 @@ function loadOlderMsgs() {
   renderChat();
   keepAnchor = { h: log.scrollHeight, t: log.scrollTop };
 }
+// 대화창을 끝까지 밀었을 때 화면 전체가 같이 끌려가며 떨리지 않게
+// (아이폰은 대화 목록 끝에서 더 밀면 페이지 전체를 끌어당김 → 공책이 다시 제자리로 맞추면서 떨림)
+(() => {
+  const log = $("chatLog"); let lastY = 0;
+  log.addEventListener("touchstart", (e) => { lastY = e.touches[0].clientY; }, { passive: true });
+  log.addEventListener("touchmove", (e) => {
+    if (e.touches.length !== 1) return;
+    const y = e.touches[0].clientY, dy = y - lastY; lastY = y;
+    const atTop = log.scrollTop <= 0, atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 1;
+    if (log.scrollHeight <= log.clientHeight + 1 || (atBottom && dy < 0) || (atTop && dy > 0)) { if (e.cancelable) e.preventDefault(); }
+  }, { passive: false });
+  // 대화 화면의 나머지(위 이름 줄, 아래 입력 줄)를 끌어도 페이지가 움직이지 않게
+  $("chatView").addEventListener("touchmove", (e) => {
+    if (view !== "chat" || viewerOpen() || e.touches.length !== 1) return;
+    if (e.target.closest("#chatLog, textarea, #plusTray")) return;
+    if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+})();
 // 맨 위까지 올리면 저절로 더 불러옴
 $("chatLog").addEventListener("scroll", () => {
   const log = $("chatLog");
