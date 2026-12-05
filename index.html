@@ -1470,7 +1470,14 @@ $("testPush").addEventListener("click", async () => {
 
 // 상대에게 알림 보내기 — 상대가 지금 공책을 보고 있으면 보내지 않음
 // where: 반응 알림일 때 "chat"(대화) 또는 "note"(공책)
+// 조용한 시간: 토요일 오후 6시 ~ 일요일 오전 9시 (한국 시간)에는 휴대폰 알림을 보내지 않음
+// (메시지·글은 그대로 오고, 공책을 열면 숫자로 보여요)
+function quietNow() {
+  const k = new Date(Date.now() + 9 * 3600e3), d = k.getUTCDay(), h = k.getUTCHours();
+  return (d === 6 && h >= 18) || (d === 0 && h < 9);
+}
 function pushOther(kind, text, where) {
+  if (quietNow()) return;
   const oid = otherId(); if (!oid) return;
   const o = people[oid];
   const webSubs = PUSH_URL ? pushSubsOf(o) : [];
