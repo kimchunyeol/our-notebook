@@ -837,7 +837,10 @@ function checkComings() {
 }
 // 알림: 화면 아래 안내 + 다른 탭을 보고 있으면 탭 제목도 바꿔 줌
 let titleTimer = null;
+// 상대 소식 팝업: 조용한 시간(토 오후 6시~일 오전 9시)에는 띄우지 않음
+function newsToast(msg, ms) { if (!quietNow()) toast(msg, ms); }
 function alertPerson(msg) {
+  if (quietNow()) return;
   toast(msg, 6000);
   if (document.visibilityState !== "visible") {
     clearInterval(titleTimer);
@@ -997,7 +1000,7 @@ function onSharedBg(d) {
   const prev = sharedBg.id;
   sharedBg = { id: d.bgPhotoId || null, by: d.bgBy || null, loaded: true };
   // 상대가 배경을 바꾸면 알려 줌
-  if (prev !== null && sharedBg.id && sharedBg.id !== prev && sharedBg.by && sharedBg.by !== me.uid) toast(nameOf(sharedBg.by) + "님이 배경 사진을 바꿨어요", 3500);
+  if (prev !== null && sharedBg.id && sharedBg.id !== prev && sharedBg.by && sharedBg.by !== me.uid) newsToast(nameOf(sharedBg.by) + "님이 배경 사진을 바꿨어요", 3500);
   syncBg();
 }
 // 예전 개인 배경을 같이 쓰는 배경으로 옮기기 (한 번만, 같이 쓰는 배경이 비어 있을 때)
@@ -1158,7 +1161,7 @@ function startSession(u) {
     if (!firstLetters) {
       for (const c of snap.docChanges()) {
         if (c.type === "added" && c.doc.data().author !== u.uid && !c.doc.metadata.hasPendingWrites) {
-          toast(nameOf(c.doc.data().author) + "님이 새 글을 남겼어요", 3500);
+          newsToast(nameOf(c.doc.data().author) + "님이 새 글을 남겼어요", 3500);
         }
       }
     }
@@ -1170,7 +1173,7 @@ function startSession(u) {
     if (!firstReplies) {
       for (const c of snap.docChanges()) {
         if (c.type === "added" && c.doc.data().author !== u.uid && !c.doc.metadata.hasPendingWrites) {
-          toast(nameOf(c.doc.data().author) + "님이 답글을 달았어요", 3500);
+          newsToast(nameOf(c.doc.data().author) + "님이 답글을 달았어요", 3500);
         }
       }
     }
@@ -1192,7 +1195,7 @@ function startSession(u) {
     wishes = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
     if (!firstWishes) for (const c of snap.docChanges()) {
       const w = c.doc.data();
-      if (c.type === "added" && w.author !== u.uid && !c.doc.metadata.hasPendingWrites) toast(nameOf(w.author) + "님이 함께 하고 싶은 것을 적었어요: " + w.text, 4000);
+      if (c.type === "added" && w.author !== u.uid && !c.doc.metadata.hasPendingWrites) newsToast(nameOf(w.author) + "님이 함께 하고 싶은 것을 적었어요: " + w.text, 4000);
     }
     firstWishes = false; wishesLoaded = true;
     if (view === "together" && document.visibilityState === "visible") markTogetherRead();
@@ -1218,7 +1221,7 @@ function startSession(u) {
       for (const c of snap.docChanges()) {
         const r = c.doc.data();
         if ((c.type === "added" || c.type === "modified") && r.author !== u.uid && !c.doc.metadata.hasPendingWrites) {
-          toast(nameOf(r.author) + "님이 " + r.emoji + " 반응을 남겼어요", 3500);
+          newsToast(nameOf(r.author) + "님이 " + r.emoji + " 반응을 남겼어요", 3500);
         }
       }
     }
