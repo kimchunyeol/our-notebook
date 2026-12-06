@@ -1329,14 +1329,28 @@ function loadImage(file) {
     img.src = url;
   });
 }
+// 아이폰에서 사진을 고를 때 JPEG·PNG만 받는다고 알려 주면, 아이폰이 RAW(ProRAW)·HEIC 사진을
+// 보통 사진(JPEG)으로 바꿔서 넘겨줘요 → RAW로 찍은 사진도 올라감
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+if (isIOS) for (const id of ["bgIn", "chatPhotoIn", "photoIn", "wishPhotoIn"]) { const i = document.getElementById(id); if (i) i.accept = "image/jpeg,image/png,image/gif,image/webp"; }
 async function shrink(file) {
-  const img = await loadImage(file);
+  let img, w, h;
+  try { img = await loadImage(file); w = img.naturalWidth; h = img.naturalHeight; }
+  catch (e) {
+    // 다른 방법으로 한 번 더 읽어 봄
+    try { img = await createImageBitmap(file); w = img.width; h = img.height; }
+    catch (e2) {
+      if (/dng|raw/i.test(file.type + " " + file.name)) throw new Error("RAW 사진은 바로 읽을 수 없어요");
+      throw e2;
+    }
+  }
+  if (!w || !h) throw new Error("읽을 수 없는 사진");
   let max = 1600, q = 0.8, out = "";
   for (let i = 0; i < 7; i++) {
-    const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const s = Math.min(1, max / Math.max(w, h));
     const c = document.createElement("canvas");
-    c.width = Math.max(1, Math.round(img.naturalWidth * s));
-    c.height = Math.max(1, Math.round(img.naturalHeight * s));
+    c.width = Math.max(1, Math.round(w * s));
+    c.height = Math.max(1, Math.round(h * s));
     const ctx = c.getContext("2d");
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
     ctx.drawImage(img, 0, 0, c.width, c.height);
@@ -2430,8 +2444,10 @@ chatIn.addEventListener("keydown", (e) => {
 });
 $("chatPhotoIn").addEventListener("change", async (e) => {
   const files = [...e.target.files]; e.target.value = "";
+  if (files.some((f) => f.size > 8e6)) toast("큰 사진이라 준비하는 데 조금 걸려요…", 3000);
   for (const f of files.slice(0, Math.max(0, 6 - chatPending.length))) {
-    try { chatPending.push(await shrink(f)); } catch (err) { toast("이 사진은 열 수 없어요."); }
+    try { chatPending.push(await shrink(f)); }
+    catch (err) { toast(/RAW/.test(err && err.message) ? "RAW 사진은 읽을 수 없어요. 사진 앱에서 '복제'해 보통 사진으로 만든 뒤 올려 주세요." : "이 사진은 열 수 없어요.", 5000); }
   }
   if (files.length + chatPending.length > 6) toast("사진은 한 번에 6장까지 보낼 수 있어요");
   drawChatPending(); chatCanSend();
