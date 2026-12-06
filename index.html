@@ -332,7 +332,23 @@ a.link { color: var(--pen); text-decoration: underline; text-underline-offset: 2
 .rp-btn { background: transparent; border-radius: 50%; width: 40px; height: 40px; padding: 0; font-size: 1.35rem; line-height: 40px; }
 .rp-btn:hover, .rp-btn:focus-visible { background: var(--pen-soft); }
 .rp-btn.on { background: var(--pen-soft); box-shadow: inset 0 0 0 2px var(--pen); }
-.rp-copy { background: transparent; color: var(--ink-soft); border-left: 1px solid var(--line); border-radius: 0 999px 999px 0; padding: 8px 12px; font-size: 0.85rem; }
+.rp-copy { background: transparent; color: var(--ink-soft); border-left: 1px solid var(--line); border-radius: 0; padding: 8px 12px; font-size: 0.85rem; white-space: nowrap; }
+.rp-copy:last-child { border-radius: 0 999px 999px 0; }
+/* 답장: 입력칸 위 "누구에게 답장" 줄 */
+.reply-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px max(12px, env(safe-area-inset-right, 0px)) 8px max(14px, env(safe-area-inset-left, 0px)); border-top: 1px solid var(--line); background: var(--paper); }
+body.chat-bg-on .reply-bar { position: relative; z-index: 1; }
+.reply-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; border-left: 3px solid var(--pen); padding-left: 8px; font-size: 0.82rem; }
+.reply-info b { color: var(--pen); font-weight: 600; }
+.reply-info span { color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reply-x { flex: none; background: transparent; color: var(--ink-soft); width: 32px; height: 32px; padding: 0; border-radius: 50%; font-size: 0.95rem; }
+/* 답장 말풍선 위의 원래 메시지 */
+.reply-quote { display: flex; flex-direction: column; gap: 1px; width: 100%; text-align: left; font: inherit; font-size: 0.8rem; line-height: 1.35;
+  background: rgba(0, 0, 0, .06); color: inherit; border: 0; border-left: 3px solid var(--pen); border-radius: 6px; padding: 5px 8px; margin: 0 0 6px; cursor: pointer; }
+.msg.me .reply-quote { background: rgba(255, 255, 255, .18); border-left-color: rgba(255, 255, 255, .75); }
+.reply-quote .rq-who { font-weight: 600; opacity: .9; }
+.reply-quote .rq-text { opacity: .8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 15em; }
+.msg.flash .bubble { animation: msgFlash 1.4s ease; }
+@keyframes msgFlash { 0%, 40% { box-shadow: 0 0 0 3px var(--pen); } 100% { box-shadow: 0 0 0 0 transparent; } }
 @media (prefers-reduced-motion: no-preference) {
   .react-picker:not([hidden]) { animation: pop .14s ease-out; }
   @keyframes pop { from { transform: scale(.9); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -588,6 +604,10 @@ button.chat-photo { background: transparent; padding: 0; }
       <div class="chat-bg" id="chatBg" aria-hidden="true"></div>
       <div class="chat-log" id="chatLog" aria-live="polite"><div class="empty">대화를 불러오는 중이에요…</div></div>
       <div class="typing" id="typingRow" aria-live="polite" hidden><span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span id="typingText"></span></div>
+      <div class="reply-bar" id="replyBar" hidden>
+        <div class="reply-info"><b id="replyWho"></b><span id="replyText"></span></div>
+        <button type="button" class="reply-x" id="replyCancel" aria-label="답장 그만두기">✕</button>
+      </div>
       <div class="pics chat-pending" id="chatPending" hidden></div>
       <div class="rec-bar" id="recBar" hidden>
         <button type="button" class="ghost" id="recCancel">취소</button>
@@ -1881,7 +1901,7 @@ async function react(target, where, emoji) {
   }
 }
 // 반응 고르는 작은 창
-function openPicker(anchor, target, where, copyText) {
+function openPicker(anchor, target, where, copyText, onReply) {
   const p = $("reactPicker");
   p.replaceChildren();
   const mine = myReactOn(target);
@@ -1890,6 +1910,11 @@ function openPicker(anchor, target, where, copyText) {
     b.setAttribute("aria-label", e + " 반응" + (mine === e ? " 취소" : ""));
     b.onclick = (ev) => { ev.stopPropagation(); closePicker(); react(target, where, e); };
     p.append(b);
+  }
+  if (onReply) {
+    const r = el("button", "rp-copy", "답장"); r.type = "button";
+    r.onclick = (ev) => { ev.stopPropagation(); closePicker(); onReply(); };
+    p.append(r);
   }
   if (copyText) {
     const c = el("button", "rp-copy", "복사"); c.type = "button";
@@ -2215,12 +2240,14 @@ function renderChat(forceBottom) {
       if (mine) { bubble.style.cursor = "pointer"; bubble.onclick = () => { pickedMsg = pickedMsg === m.id ? null : m.id; renderChat(); }; }
     } else {
       bubble = elLinked("div", "bubble", m.text || (m.stickerId ? "(젠모지)" : ""));
+      if (m.replyTo) bubble.prepend(replyQuote(m.replyTo));
       if (mine) { bubble.style.cursor = "pointer"; bubble.onclick = () => { pickedMsg = pickedMsg === m.id ? null : m.id; renderChat(); }; }
     }
     col.append(bubble);
     // 길게 누르면 반응 고르기 (글 메시지는 복사도)
     const anchor = bubble;
-    onLongPress(bubble, () => openPicker(anchor, m.id, "chat", (m.photoId || m.voiceId || m.loc) ? null : (m.beep || m.text || "")));
+    onLongPress(bubble, () => openPicker(anchor, m.id, "chat", (m.photoId || m.voiceId || m.loc) ? null : (m.beep || m.text || ""), () => startReply(m)));
+    row.dataset.mid = m.id;
     const rr = reactRow(m.id, "chat"); if (rr.childNodes.length) col.append(rr);
     if (m.photoId && !bubble.classList.contains("expired")) {
       const left = Math.ceil((tms(m.createdAt) + CHAT_PHOTO_DAYS * DAY_MS - Date.now()) / DAY_MS);
@@ -2337,6 +2364,7 @@ $("chatForm").addEventListener("submit", async (e) => {
   if (!me) return;
   const text = chatIn.value.trim(), photos = chatPending.slice();
   if (!text && !photos.length) return;
+  const rt = text ? replyTo : null; if (rt) stopReply();   // 사진만 보낼 때는 답장 줄을 남겨 둠
   chatIn.value = ""; chatIn.scrollTop = 0; chatPending = []; drawChatPending(); chatCanSend();
   sendTyping(false);
   chatIn.focus();
@@ -2347,17 +2375,52 @@ $("chatForm").addEventListener("submit", async (e) => {
       photoCache[ref.id] = src;
       await addDoc(collection(db, "messages"), { author: me.uid, photoId: ref.id, createdAt: serverTimestamp() });
     }
-    if (text) await addDoc(collection(db, "messages"), { author: me.uid, text, createdAt: serverTimestamp() });
+    if (text) await addDoc(collection(db, "messages"), rt ? { author: me.uid, text, replyTo: rt, createdAt: serverTimestamp() } : { author: me.uid, text, createdAt: serverTimestamp() });
     renderChat(true);
     pushOther("msg", text ? text : "사진을 보냈어요");
   } catch (err) {
     if (text && !chatIn.value) chatIn.value = text;
+    if (rt && !replyTo) { const om = msgs.find((x) => x.id === rt.id); if (om) startReply(om); }
     chatCanSend();
     toast(err && err.code === "permission-denied"
       ? "메시지를 보낼 수 없어요. Firebase 규칙을 새것으로 바꿨는지 확인해 주세요."
       : "보내지 못했어요. 인터넷 연결을 확인해 주세요.", 4000);
   }
 });
+
+// ---- 답장 ----
+let replyTo = null;   // { id, author, text }
+function replyPreview(m) {
+  if (m.photoId) return "📷 사진";
+  if (m.voiceId) return "🎤 음성 메시지";
+  if (m.beep) return "📟 " + m.beep;
+  return (m.text || "").replace(/\s+/g, " ").trim().slice(0, 80);
+}
+function startReply(m) {
+  replyTo = { id: m.id, author: m.author, text: replyPreview(m) };
+  $("replyWho").textContent = m.author === me.uid ? "내 메시지에 답장" : nameOf(m.author) + "님에게 답장";
+  $("replyText").textContent = replyTo.text;
+  $("replyBar").hidden = false;
+  const log = $("chatLog"), atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 120;
+  if (atBottom) log.scrollTop = log.scrollHeight;
+  chatIn.focus();
+}
+function stopReply() { replyTo = null; $("replyBar").hidden = true; }
+$("replyCancel").addEventListener("click", stopReply);
+function replyQuote(r) {
+  const q = el("button", "reply-quote"); q.type = "button";
+  q.append(el("span", "rq-who", r.author === me.uid ? "나" : nameOf(r.author)), el("span", "rq-text", r.text || ""));
+  q.setAttribute("aria-label", "원래 메시지로 가기");
+  q.onclick = (ev) => {
+    ev.stopPropagation();
+    const row = $("chatLog").querySelector('.msg[data-mid="' + r.id + '"]');
+    if (!row) { toast("예전 대화라서 위로 더 올려 불러와야 보여요"); return; }
+    row.scrollIntoView({ block: "center", behavior: "smooth" });
+    row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash");
+    setTimeout(() => row.classList.remove("flash"), 1500);
+  };
+  return q;
+}
 
 function drawPending() {
   const box = $("pending");
