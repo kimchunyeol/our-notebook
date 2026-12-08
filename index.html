@@ -282,6 +282,22 @@ html.chat-open body { position: fixed; left: 0; right: 0; top: 0; width: 100%; }
 }
 .chat-back { display: inline-flex; align-items: center; gap: 6px; background: transparent; color: var(--pen); padding: 6px 8px; font-size: 0.95rem; }
 .back-arrow { width: 9px; height: 9px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); margin-left: 3px; }
+.chat-search-btn { margin-left: auto; flex: none; width: 38px; height: 38px; padding: 8px; border-radius: 50%; background: transparent; color: var(--ink-soft); }
+.chat-search-btn svg { width: 100%; height: 100%; display: block; }
+.chat-search-btn[aria-expanded="true"] { color: var(--pen); background: var(--pen-soft); }
+.chat-search { flex: none; display: flex; flex-direction: column; border-bottom: 1px solid var(--line); background: var(--paper); position: relative; z-index: 2; }
+.chat-search[hidden] { display: none; }
+.cs-bar { display: flex; gap: 8px; align-items: center; padding: 8px max(12px, env(safe-area-inset-right, 0px)) 8px max(12px, env(safe-area-inset-left, 0px)); }
+.cs-bar input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 18px; background: var(--bg, var(--paper)); color: var(--ink); padding: 8px 14px; font: inherit; font-size: 1rem; }
+.cs-close { flex: none; background: transparent; color: var(--pen); padding: 8px 6px; font-size: 0.92rem; }
+.cs-list { max-height: 42vh; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.cs-list:empty { display: none; }
+.cs-item { display: block; width: 100%; text-align: left; background: transparent; color: var(--ink); border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 9px 16px; font: inherit; cursor: pointer; }
+.cs-item:hover, .cs-item:focus-visible { background: var(--pen-soft); }
+.cs-meta { display: block; font-size: 0.75rem; color: var(--ink-soft); margin-bottom: 2px; }
+.cs-snip { display: block; font-size: 0.92rem; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cs-snip mark { background: #FFE58A; color: inherit; border-radius: 3px; padding: 0 1px; }
+.cs-note { margin: 0; padding: 10px 16px 12px; font-size: 0.85rem; color: var(--ink-soft); border-top: 1px solid var(--line); }
 .chat-who { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 500; font-size: 0.95rem; }
 .chat-who span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-who .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); flex: none; }
@@ -615,6 +631,14 @@ button.chat-photo { background: transparent; padding: 0; }
       <div class="chat-head">
         <button type="button" class="chat-back" id="chatBack" aria-label="공책으로 돌아가기"><span class="back-arrow" aria-hidden="true"></span>공책<span class="badge" id="backBadge" hidden></span></button>
         <div class="chat-who"><span class="dot" id="chatDot"></span><span id="chatWho">대화</span></div>
+        <button type="button" class="chat-search-btn" id="chatSearchBtn" aria-label="대화에서 찾기" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
+      </div>
+      <div class="chat-search" id="chatSearch" hidden>
+        <div class="cs-bar">
+          <input type="search" id="csIn" placeholder="대화에서 찾기" enterkeyhint="search" autocomplete="off" data-lpignore="true" data-1p-ignore data-form-type="other">
+          <button type="button" class="cs-close" id="csClose">닫기</button>
+        </div>
+        <div class="cs-list" id="csList"></div>
       </div>
       <div class="chat-bg" id="chatBg" aria-hidden="true"></div>
       <div class="chat-log" id="chatLog" aria-live="polite"><div class="empty">대화를 불러오는 중이에요…</div></div>
@@ -2408,6 +2432,7 @@ function renderChat(forceBottom) {
     keepAnchor = null;
   } else if (forceBottom || nearBottom) log.scrollTop = log.scrollHeight; else log.scrollTop = prevTop;
   if (view === "chat") markChatRead();
+  if (pendingJump && log.querySelector('.msg[data-mid="' + pendingJump + '"]')) { const id = pendingJump; pendingJump = null; setTimeout(() => jumpToMsg(id), 30); }
 }
 
 // 입력 칸: 글 길이에 맞춰 늘어남, 컴퓨터에서는 Enter로 보내기(Shift+Enter 줄바꿈)
@@ -2536,6 +2561,79 @@ function startReply(m) {
   if (atBottom) log.scrollTop = log.scrollHeight;
   chatIn.focus();
 }
+// 메시지로 가서 반짝이기 (화면에 있으면 true)
+function jumpToMsg(id) {
+  const row = $("chatLog").querySelector('.msg[data-mid="' + id + '"]');
+  if (!row) return false;
+  row.scrollIntoView({ block: "center", behavior: "smooth" });
+  row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash");
+  setTimeout(() => row.classList.remove("flash"), 1500);
+  return true;
+}
+// ---- 대화 검색 ----
+// 예전 대화까지 글 메시지를 한 번에 불러와서(5분 동안 기억) 낱말로 찾음
+let pendingJump = null, searchAll = null, searchAt = 0, searchTimer = null;
+async function loadSearchAll() {
+  if (searchAll && Date.now() - searchAt < 5 * 60000) return searchAll;
+  const snap = await getDocs(query(collection(db, "messages"), orderBy("createdAt", "desc"), limit(5000)));
+  searchAll = snap.docs.map((d) => { const m = d.data({ serverTimestamps: "estimate" }); return { id: d.id, author: m.author, text: m.text || "", t: m.createdAt ? tms(m.createdAt) : Date.now() }; });
+  searchAt = Date.now();
+  return searchAll;
+}
+function openSearch(on) {
+  $("chatSearch").hidden = !on;
+  $("chatSearchBtn").setAttribute("aria-expanded", on ? "true" : "false");
+  if (on) { $("csIn").focus(); if ($("csIn").value.trim()) runSearch(); loadSearchAll().catch(() => {}); }
+  else { $("csIn").blur(); $("csList").replaceChildren(); $("csIn").value = ""; }
+}
+$("chatSearchBtn").addEventListener("click", () => openSearch($("chatSearch").hidden));
+$("csClose").addEventListener("click", () => openSearch(false));
+$("csIn").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 250); });
+$("csIn").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); clearTimeout(searchTimer); runSearch(); } if (e.key === "Escape") openSearch(false); });
+function snippet(text, q) {
+  const i = text.toLowerCase().indexOf(q.toLowerCase());
+  const start = Math.max(0, i - 12), frag = document.createDocumentFragment();
+  if (start > 0) frag.append("…");
+  frag.append(text.slice(start, i));
+  const mk = document.createElement("mark"); mk.textContent = text.slice(i, i + q.length); frag.append(mk);
+  frag.append(text.slice(i + q.length, i + q.length + 60));
+  return frag;
+}
+async function runSearch() {
+  const q = $("csIn").value.trim(), list = $("csList");
+  if (!q) { list.replaceChildren(); return; }
+  let all;
+  try { all = await loadSearchAll(); }
+  catch (e) { list.replaceChildren(el("p", "cs-note", "대화를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.")); return; }
+  if ($("csIn").value.trim() !== q) return;
+  const ql = q.toLowerCase();
+  const hits = all.filter((m) => m.text && m.text.toLowerCase().includes(ql));
+  list.replaceChildren();
+  if (!hits.length) { list.append(el("p", "cs-note", "'" + q + "'(이)가 들어간 대화가 없어요.")); return; }
+  list.append(el("p", "cs-note", hits.length + "개 찾았어요" + (hits.length > 100 ? " (최근 100개만 보여요)" : "")));
+  for (const m of hits.slice(0, 100)) {
+    const b = el("button", "cs-item"); b.type = "button";
+    const d = new Date(m.t), sameYear = d.getFullYear() === new Date().getFullYear();
+    const when = fmtDay(m.t) === fmtDay(Date.now()) ? "오늘 " + fmtTime(m.t)
+      : d.toLocaleDateString("ko-KR", sameYear ? { month: "long", day: "numeric" } : { year: "numeric", month: "long", day: "numeric" }) + " " + fmtTime(m.t);
+    b.append(el("span", "cs-meta", (m.author === me.uid ? "나" : nameOf(m.author)) + " · " + when));
+    const sn = el("span", "cs-snip"); sn.append(snippet(m.text.replace(/\s+/g, " "), q)); b.append(sn);
+    b.onclick = () => goToSearchHit(m.id);
+    list.append(b);
+  }
+}
+function goToSearchHit(id) {
+  openSearch(false);
+  if (jumpToMsg(id)) return;
+  // 아직 안 불러온 예전 대화면, 거기까지 불러온 뒤에 감
+  const rank = (searchAll || []).findIndex((m) => m.id === id);
+  if (rank < 0) { toast("그 메시지를 찾지 못했어요"); return; }
+  pendingJump = id;
+  msgLimit = Math.max(msgLimit, Math.ceil((rank + 30) / MSG_PAGE) * MSG_PAGE);
+  firstMsgs = true;          // 예전 대화를 불러와도 알림이 뜨지 않게
+  toast("예전 대화를 불러오는 중이에요…", 2000);
+  subscribeMessages(me);
+}
 function stopReply() { replyTo = null; $("replyBar").hidden = true; }
 $("replyCancel").addEventListener("click", stopReply);
 function replyQuote(r) {
@@ -2544,11 +2642,7 @@ function replyQuote(r) {
   q.setAttribute("aria-label", "원래 메시지로 가기");
   q.onclick = (ev) => {
     ev.stopPropagation();
-    const row = $("chatLog").querySelector('.msg[data-mid="' + r.id + '"]');
-    if (!row) { toast("예전 대화라서 위로 더 올려 불러와야 보여요"); return; }
-    row.scrollIntoView({ block: "center", behavior: "smooth" });
-    row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash");
-    setTimeout(() => row.classList.remove("flash"), 1500);
+    if (!jumpToMsg(r.id)) toast("예전 대화라서 위로 더 올려 불러와야 보여요");
   };
   return q;
 }
