@@ -2328,9 +2328,17 @@ function loadOlderMsgs() {
     if (log.scrollHeight <= log.clientHeight + 1 || (atBottom && dy < 0) || (atTop && dy > 0)) { if (e.cancelable) e.preventDefault(); }
   }, { passive: false });
   // 대화 화면의 나머지(위 이름 줄, 아래 입력 줄)를 끌어도 페이지가 움직이지 않게
+  $("csList").addEventListener("touchstart", (e) => { $("csList")._lastY = e.touches[0].clientY; }, { passive: true });
   $("chatView").addEventListener("touchmove", (e) => {
     if (view !== "chat" || viewerOpen() || e.touches.length !== 1) return;
     if (e.target.closest("#chatLog, textarea, #plusTray")) return;
+    // 검색 목록은 밀어서 넘길 수 있게 (끝에 닿았을 때만 화면 전체가 끌려가지 않게 막음)
+    const cl = e.target.closest("#csList");
+    if (cl) {
+      const y = e.touches[0].clientY, dy = y - (cl._lastY ?? y); cl._lastY = y;
+      const atTop = cl.scrollTop <= 0, atBottom = cl.scrollTop + cl.clientHeight >= cl.scrollHeight - 1;
+      if (cl.scrollHeight > cl.clientHeight + 1 && !(atBottom && dy < 0) && !(atTop && dy > 0)) return;
+    }
     if (e.cancelable) e.preventDefault();
   }, { passive: false });
 })();
