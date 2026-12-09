@@ -577,6 +577,14 @@ button.chat-photo { background: transparent; padding: 0; }
         </div>
         <button type="button" class="ghost" id="lockToggle">켜기</button>
       </div>
+      <h2 class="bell-h">대화 소리</h2>
+      <div class="badge-row">
+        <div>
+          <b>🔔 대화창 소리</b>
+          <p class="bell-p">대화창을 보고 있을 때 메시지를 보내면 "뿅", 받으면 "띠링" 소리가 나요. 아이폰 무음 모드에서는 안 나요. 이 기기에만 적용돼요.</p>
+        </div>
+        <button type="button" class="ghost" id="soundToggle">끄기</button>
+      </div>
       <h2 class="bell-h">배경 사진</h2>
       <div class="badge-row">
         <div>
@@ -1324,8 +1332,11 @@ function subscribeMessages(u) {
     // 예전 위치 카드(loc)는 대화창에 안 보이게 뺌
     msgs = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) })).filter((m) => !m.loc).reverse();
     if (!firstMsgs) {
+      let heard = false;
       for (const c of snap.docChanges()) {
         const m = c.doc.data();
+        if (!heard && c.type === "added" && !m.loc && m.author !== u.uid && !c.doc.metadata.hasPendingWrites
+            && view === "chat" && document.visibilityState === "visible") { heard = true; chatSound("in"); }
         if (c.type === "added" && !m.loc && m.author !== u.uid && !c.doc.metadata.hasPendingWrites
             && (view !== "chat" || document.visibilityState !== "visible")) {
           alertPerson(nameOf(m.author) + ": " + (m.photoId ? "사진을 보냈어요" : m.loc ? "📍 위치 보내기를 " + (m.loc === "on" ? "켰어요" : "껐어요") : m.voiceId ? "🎤 음성 메시지 (" + fmtDur(m.dur || 0) + ")" : m.beep ? "📟 삐삐 " + m.beep + (BEEP_MEANS[m.beep] ? " (" + BEEP_MEANS[m.beep] + ")" : "") : (m.text || "").slice(0, 40)));
@@ -2529,6 +2540,7 @@ $("chatForm").addEventListener("submit", async (e) => {
   if (!me) return;
   const text = chatIn.value.trim(), photos = chatPending.slice();
   if (!text && !photos.length) return;
+  chatSound("out");
   const rt = text ? replyTo : null; if (rt) stopReply();   // 사진만 보낼 때는 답장 줄을 남겨 둠
   chatIn.value = ""; chatIn.scrollTop = 0; chatPending = []; drawChatPending(); chatCanSend();
   sendTyping(false);
@@ -2552,6 +2564,45 @@ $("chatForm").addEventListener("submit", async (e) => {
       : "보내지 못했어요. 인터넷 연결을 확인해 주세요.", 4000);
   }
 });
+
+// ---- 대화 소리 (카톡처럼) ----
+// 소리 파일 없이 휴대폰이 직접 짧은 소리를 만들어 냄. 처음 화면을 한 번 만져야 소리가 날 수 있어요(아이폰 규칙)
+const SOUND_KEY = "nb-chat-sound";
+const soundOn = () => { try { return localStorage.getItem(SOUND_KEY) !== "0"; } catch (e) { return true; } };
+let actx = null;
+try { if (navigator.audioSession) navigator.audioSession.type = "ambient"; } catch (e) {}   // 무음 모드면 조용히
+function audioCtx() {
+  if (!actx) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; actx = new AC(); }
+  if (actx.state === "suspended") actx.resume().catch(() => {});
+  return actx;
+}
+// 아이폰은 사람이 화면을 만진 순간에만 소리를 켤 수 있어서, 처음 만질 때 미리 켜 둠
+const unlockAudio = () => { if (soundOn()) { const c = audioCtx(); if (c) { const b = c.createBuffer(1, 1, 22050), s0 = c.createBufferSource(); s0.buffer = b; s0.connect(c.destination); s0.start(0); } } };
+document.addEventListener("touchend", unlockAudio, { passive: true });
+document.addEventListener("click", unlockAudio);
+function tone(c, freq, start, dur, vol, type = "sine", slideTo) {
+  const o = c.createOscillator(), g = c.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, start);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, start + dur);
+  g.gain.setValueAtTime(0.0001, start);
+  g.gain.exponentialRampToValueAtTime(vol, start + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+  o.connect(g); g.connect(c.destination); o.start(start); o.stop(start + dur + 0.02);
+}
+function chatSound(kind) {
+  if (!soundOn()) return;
+  const c = audioCtx(); if (!c || c.state !== "running") return;
+  const t = c.currentTime + 0.01;
+  if (kind === "out") tone(c, 520, t, 0.11, 0.18, "sine", 880);                  // 뿅
+  else { tone(c, 1046.5, t, 0.16, 0.16, "triangle"); tone(c, 1568, t + 0.1, 0.26, 0.14, "triangle"); }   // 띠링
+}
+function drawSoundToggle() { $("soundToggle").textContent = soundOn() ? "끄기" : "켜기"; }
+$("soundToggle").addEventListener("click", () => {
+  try { localStorage.setItem(SOUND_KEY, soundOn() ? "0" : "1"); } catch (e) {}
+  drawSoundToggle();
+  if (soundOn()) { unlockAudio(); setTimeout(() => chatSound("in"), 60); }
+});
+drawSoundToggle();
 
 // ---- 답장 ----
 let replyTo = null;   // { id, author, text }
