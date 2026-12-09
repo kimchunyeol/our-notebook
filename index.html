@@ -2166,7 +2166,7 @@ function setView(v) {
   document.body.classList.toggle("chat-open", v === "chat");
   document.documentElement.classList.toggle("chat-open", v === "chat");
   if (v === "chat") { fitChat(); renderChat(true); markChatRead(); }
-  if (v === "together") { markTogetherRead(); renderTogether(); drawWhere(); drawQuestion(); }
+  if (v === "together") { markTogetherRead(); renderTogether(); drawWhere(); drawQuestion(); setTimeout(() => { if (wMap) wMap.invalidateSize(); }, 60); }
   render();
 }
 document.querySelectorAll(".views button").forEach((b) => b.addEventListener("click", () => setView(b.dataset.v)));
@@ -3005,12 +3005,19 @@ let wMap = null, wMarker = null, leafletP = null;
 function loadLeaflet() {
   if (window.L) return Promise.resolve(window.L);
   if (leafletP) return leafletP;
-  leafletP = new Promise((res, rej) => {
-    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"; document.head.append(css);
+  // 지도 꾸밈(css)과 지도 도구(js)를 둘 다 받은 뒤에 그려야 지도 조각이 제자리에 놓여요
+  const cssP = new Promise((res) => {
+    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+    css.onload = res; css.onerror = res; document.head.append(css);
+  });
+  const jsP = new Promise((res, rej) => {
     const js = document.createElement("script"); js.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
     js.onload = () => window.L ? res(window.L) : rej(new Error("no L")); js.onerror = rej; document.head.append(js);
-    setTimeout(() => rej(new Error("timeout")), 10000);
   });
+  leafletP = Promise.race([
+    Promise.all([jsP, cssP]).then(([L]) => L),
+    new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 10000)),
+  ]);
   leafletP.catch(() => { leafletP = null; });
   return leafletP;
 }
@@ -3022,9 +3029,11 @@ async function showWhereMap(lat, lng, name) {
       box.replaceChildren();
       const div = el("div", "leaf"); box.append(div);
       wMap = L.map(div, { zoomControl: true, attributionControl: true }).setView([lat, lng], 15);
+      // 지도 칸이 보이거나 크기가 바뀌면 지도를 다시 맞춤 (안 하면 한 조각만 보이고 나머지가 회색)
+      if (window.ResizeObserver) new ResizeObserver(() => { if (wMap && div.offsetWidth) { wMap.invalidateSize(); wMarker && wMap.panTo(wMarker.getLatLng(), { animate: false }); } }).observe(div);
       L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(wMap);
       wMarker = L.circleMarker([lat, lng], { radius: 9, color: "#fff", weight: 3, fillColor: "#E0567A", fillOpacity: 1 }).addTo(wMap).bindTooltip(name, { permanent: true, direction: "top", offset: [0, -8] });
-      setTimeout(() => wMap && wMap.invalidateSize(), 50);
+      for (const ms of [50, 300, 1000]) setTimeout(() => { if (wMap) { wMap.invalidateSize(); wMap.panTo([lat, lng], { animate: false }); } }, ms);
     } else {
       wMarker.setLatLng([lat, lng]);
       if (!wMap.getBounds().pad(-0.2).contains([lat, lng])) wMap.panTo([lat, lng]);
