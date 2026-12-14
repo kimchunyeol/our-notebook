@@ -271,10 +271,19 @@ body.locked .toast { display: none; }
 .bell-steps { margin: 0; padding-left: 1.3rem; display: flex; flex-direction: column; gap: 8px; font-size: 0.92rem; }
 .topic-row { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
 .topic-row code { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 0.9rem; overflow-wrap: anywhere; user-select: all; min-width: 0; }
+/* 켜고 끄는 스위치 (아이폰 설정처럼) */
+.switch { position: relative; display: inline-block; width: 52px; height: 32px; flex: none; cursor: pointer; }
+.switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; z-index: 1; }
+.switch .slider { position: absolute; inset: 0; background: #C9CDD6; border-radius: 999px; transition: background .2s; }
+.switch .slider::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .2s; }
+.switch input:checked + .slider { background: #34C759; }
+.switch input:checked + .slider::after { transform: translateX(20px); }
+.switch input:focus-visible + .slider { outline: 2px solid var(--pen); outline-offset: 2px; }
+.switch .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.notify-master.off { opacity: .85; }
 .badge-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 0.92rem; }
 .badge-row > div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .badge-row .ghost { flex: none; }
-.opt-always { font-size: 0.78rem; color: var(--ink-soft); }
 .ntfy-more { margin: 4px 0 10px; }
 .ntfy-more summary { cursor: pointer; font-size: 0.85rem; color: var(--ink-soft); padding: 6px 0; }
 .bell-opts { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 10px; margin: 0; display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; }
@@ -648,6 +657,13 @@ button.chat-photo { background: transparent; padding: 0; }
         <input type="file" id="bgIn" accept="image/*" hidden>
       </div>
       <h2 class="bell-h">휴대폰 알림 받기</h2>
+      <div class="badge-row notify-master">
+        <div>
+          <b>🔔 알림 받기</b>
+          <p class="bell-p" id="notifyMasterState">켜져 있어요. 메시지나 글이 오면 휴대폰에 알림이 와요.</p>
+        </div>
+        <label class="switch"><input type="checkbox" id="notifyMaster" role="switch" checked><span class="slider" aria-hidden="true"></span><span class="sr">알림 받기</span></label>
+      </div>
       <div class="badge-row" id="badgeRow">
         <div>
           <b>이 기기로 바로 알림 받기</b>
@@ -669,8 +685,8 @@ button.chat-photo { background: transparent; padding: 0; }
       </details>
       <fieldset class="bell-opts">
         <legend>이럴 때 알려 주세요</legend>
-        <label><input type="checkbox" id="optMsg" checked disabled> <span>대화 메시지가 왔을 때 <span class="opt-always">(항상 켜짐)</span></span></label>
-        <label><input type="checkbox" id="optNote" checked disabled> <span>공책에 새 글이나 답글이 달렸을 때 <span class="opt-always">(항상 켜짐)</span></span></label>
+        <label><input type="checkbox" id="optMsg" checked> 대화 메시지가 왔을 때</label>
+        <label><input type="checkbox" id="optNote" checked> 공책에 새 글이나 답글이 달렸을 때</label>
         <label id="optEnterRow" hidden><input type="checkbox" id="optEnter" checked> <span id="optEnterText">상대가 공책에 들어왔을 때</span></label>
         <label><input type="checkbox" id="optPreview"> 알림에 메시지 내용도 보여 주기</label>
       </fieldset>
@@ -1516,8 +1532,8 @@ function drawBell() {
   if (!me) return;
   $("myTopic").textContent = myP().ntfyTopic || "만드는 중…";
   const p = myPrefs();
-  $("optMsg").checked = true; $("optNote").checked = true; $("optPreview").checked = p.preview;   // 메시지·글 알림은 항상 켜짐
-  if (p.msg === false || p.note === false) setDoc(doc(db, "people", me.uid), { notify: { ...p, msg: true, note: true } }, { merge: true }).catch(() => {});
+  $("optMsg").checked = p.msg; $("optNote").checked = p.note; $("optPreview").checked = p.preview;
+  drawNotifyMaster();
   // "상대가 들어왔을 때" 알림 칸 (두 분 모두)
   const other = otherId();
   $("optEnterRow").hidden = true;   // "들어왔어요" 알림은 없앴으니 칸도 숨김
@@ -1538,7 +1554,25 @@ $("copyTopic").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(t); toast("복사했어요. ntfy에 붙여 넣으세요"); }
   catch (e) { const r = document.createRange(); r.selectNodeContents($("myTopic")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast("글자를 길게 눌러 복사해 주세요"); }
 });
-for (const [id, key] of [["optEnter", "enterV2"], ["optPreview", "preview"]]) {
+// 알림 받기 스위치: 끄면 상대 공책이 나에게 알림을 보내지 않아요 (모든 기기)
+function drawNotifyMaster() {
+  if (!me) return;
+  const on = myPrefs().off !== true;
+  $("notifyMaster").checked = on;
+  $("notifyMasterState").textContent = on ? "켜져 있어요. 메시지나 글이 오면 휴대폰에 알림이 와요." : "꺼져 있어요. 알림이 오지 않아요. 공책을 열면 다 볼 수 있어요.";
+  $("notifyMaster").closest(".notify-master").classList.toggle("off", !on);
+  for (const id of ["optMsg", "optNote", "optPreview"]) $(id).disabled = !on;
+}
+$("notifyMaster").addEventListener("change", () => {
+  if (!me) return;
+  const on = $("notifyMaster").checked, next = { ...myPrefs(), off: !on };
+  if (people[me.uid]) people[me.uid].notify = next;
+  drawNotifyMaster();
+  setDoc(doc(db, "people", me.uid), { notify: next }, { merge: true })
+    .then(() => toast(on ? "알림을 켰어요 🔔" : "알림을 껐어요 🔕", 2500))
+    .catch(() => { toast("저장하지 못했어요"); });
+});
+for (const [id, key] of [["optMsg", "msg"], ["optNote", "note"], ["optEnter", "enterV2"], ["optPreview", "preview"]]) {
   $(id).addEventListener("change", () => {
     if (!me) return;
     setDoc(doc(db, "people", me.uid), { notify: { ...myPrefs(), [key]: $(id).checked } }, { merge: true }).catch(() => toast("저장하지 못했어요"));
@@ -1668,10 +1702,11 @@ function pushOther(kind, text, where) {
   const webSubs = PUSH_URL ? pushSubsOf(o) : [];
   if (!o.ntfyTopic && !webSubs.length) return;
   const prefs = { msg: true, note: true, enter: true, preview: false, ...(o.notify || {}) };
+  if (prefs.off === true) return;   // 상대가 "알림 받기"를 꺼 두었으면 보내지 않음
   // 어느 화면 소식인지: 대화(msg·beep·voice), 함께(wish), 나머지는 공책
   const area = kind === "react" ? where : (["msg", "beep", "voice"].includes(kind) ? "chat" : (kind === "wish" || kind === "answer") ? "together" : "note");
   if (kind === "enter") { if (prefs.enterV2 === false) return; }
-  // 메시지·글 알림은 항상 보냄 (예전에 꺼 둔 기록이 있어도)
+  else if (area === "chat" ? !prefs.msg : !prefs.note) return;
   if (isHere(o)) return;   // 지금 보고 있으면 화면 안내로 충분
   const myName = nameOf(me.uid);
   const what = {
