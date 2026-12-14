@@ -568,7 +568,8 @@ button.chat-photo { background: transparent; padding: 0; }
 .reply-form input { flex: 1; min-width: 0; border: 1px solid var(--line); background: var(--paper); color: var(--ink); border-radius: 999px; padding: 7px 14px; font-family: var(--f-ui); font-size: 0.9rem; }
 .confirm { font-size: 0.85rem; color: var(--danger); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .empty { text-align: center; color: var(--ink-soft); padding: 32px 12px; font-family: var(--f-letter); font-size: 1.05rem; }
-.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(20px + env(safe-area-inset-bottom, 0px)); background: var(--ink); color: var(--paper); padding: 8px 16px; border-radius: 999px; font-size: 0.88rem; z-index: 30; max-width: calc(100% - 32px); }
+/* 안내 메시지는 화면 위쪽에 (아래 입력칸·키보드를 가리지 않게), 손가락은 그대로 통과 */
+.toast { position: fixed; left: 50%; transform: translateX(-50%); top: calc(10px + env(safe-area-inset-top, 0px)); pointer-events: none; box-shadow: 0 4px 14px rgba(0,0,0,.18); background: var(--ink); color: var(--paper); padding: 8px 16px; border-radius: 999px; font-size: 0.88rem; z-index: 30; max-width: calc(100% - 32px); }
 
 /* 사진 크게 보기 */
 .viewer {
