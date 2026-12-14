@@ -1397,7 +1397,7 @@ function startSession(u) {
     wishDone = {}; snap.forEach((d) => (wishDone[d.id] = d.data({ serverTimestamps: "estimate" })));
     if (!firstDone) for (const c of snap.docChanges()) {
       const d = c.doc.data(), w = wishes.find((x) => x.id === c.doc.id);
-      if (c.type === "added" && d.author !== u.uid && !c.doc.metadata.hasPendingWrites && w) toast("🎉 " + nameOf(d.author) + "님이 해냈어요: " + w.text, 4000);
+      if (c.type === "added" && d.author !== u.uid && !c.doc.metadata.hasPendingWrites && w) newsToast("🎉 " + nameOf(d.author) + "님이 해냈어요: " + w.text, 4000);
     }
     firstDone = false;
     if (view === "together" && document.visibilityState === "visible") markTogetherRead();
@@ -1529,13 +1529,14 @@ const myPrefs = () => ({ msg: true, note: true, enter: false, preview: false, ..
 async function ensureTopic() {
   if (!me) return "";
   if (myP().ntfyTopic) return myP().ntfyTopic;
+  if (myP().ntfyTopicOff) return myP().ntfyTopicOff;   // 알림 받기를 꺼 둔 동안
   const t = randomTopic();
   try { await setDoc(doc(db, "people", me.uid), { ntfyTopic: t }, { merge: true }); } catch (e) {}
   return t;
 }
 function drawBell() {
   if (!me) return;
-  $("myTopic").textContent = myP().ntfyTopic || "만드는 중…";
+  $("myTopic").textContent = myP().ntfyTopic || myP().ntfyTopicOff || "만드는 중…";
   const p = myPrefs();
   $("optMsg").checked = p.msg; $("optNote").checked = p.note; $("optPreview").checked = p.preview;
   drawNotifyMaster();
@@ -1570,10 +1571,16 @@ function drawNotifyMaster() {
 }
 $("notifyMaster").addEventListener("change", () => {
   if (!me) return;
-  const on = $("notifyMaster").checked, next = { ...myPrefs(), off: !on };
-  if (people[me.uid]) people[me.uid].notify = next;
+  const on = $("notifyMaster").checked, next = { ...myPrefs(), off: !on }, mp = myP();
+  // 끄면: 알림 받는 기기 목록과 ntfy 주소를 상대가 못 찾는 곳으로 옮겨 둠 → 상대 공책이 옛 버전이어도 알림이 안 옴
+  // 켜면: 다시 제자리로
+  const ch = on
+    ? { notify: next, pushSubs: { ...(mp.pushSubsOff || {}), ...(mp.pushSubs || {}) }, pushSubsOff: {}, ntfyTopic: mp.ntfyTopic || mp.ntfyTopicOff || "", ntfyTopicOff: "" }
+    : { notify: next, pushSubsOff: { ...(mp.pushSubsOff || {}), ...(mp.pushSubs || {}) }, pushSubs: {}, ntfyTopicOff: mp.ntfyTopic || mp.ntfyTopicOff || "", ntfyTopic: "" };
+  if (people[me.uid]) Object.assign(people[me.uid], ch);
   drawNotifyMaster();
-  setDoc(doc(db, "people", me.uid), { notify: next }, { merge: true })
+  updateDoc(doc(db, "people", me.uid), ch)
+    .then(() => { if (on) enablePush(false).catch(() => {}); })
     .then(() => toast(on ? "알림을 켰어요 🔔" : "알림을 껐어요 🔕", 2500))
     .catch(() => { toast("저장하지 못했어요"); });
 });
@@ -1646,6 +1653,10 @@ async function enablePush(fromButton) {
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(VAPID_PUBLIC) });
   const j = sub.toJSON(), id = subId(j.endpoint);
   const cur = (myP().pushSubs || {})[id];
+  if (notifyOff()) {   // 알림 받기를 꺼 두었으면 상대가 못 찾는 곳에만 적어 둠 (켜면 되살림)
+    await setDoc(doc(db, "people", me.uid), { pushSubsOff: { [id]: { endpoint: j.endpoint, keys: j.keys, at: Date.now() } } }, { merge: true });
+    return true;
+  }
   if (fromButton || !cur || cur.endpoint !== j.endpoint || Date.now() - (cur.at || 0) > 86400000) {
     await setDoc(doc(db, "people", me.uid), { pushSubs: { [id]: { endpoint: j.endpoint, keys: j.keys, at: Date.now() } } }, { merge: true });
   }
@@ -1920,7 +1931,7 @@ function drawMoods() {
     $("moodOther").classList.toggle("empty", !om);
     // 상대가 오늘 기분을 바꾸면 화면에 알려 줌 (처음 불러올 때는 빼고)
     const key = om ? om.day + om.emoji : "";
-    if (lastOtherMood !== null && key && key !== lastOtherMood) toast(op.name + "님 오늘 기분: " + om.emoji + " " + om.label, 4000);
+    if (lastOtherMood !== null && key && key !== lastOtherMood) newsToast(op.name + "님 오늘 기분: " + om.emoji + " " + om.label, 4000);
     lastOtherMood = key;
   }
 }
