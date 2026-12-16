@@ -1135,6 +1135,7 @@ let bgShownId = null;
 function showBg(id, data) {
   bgShownId = id || null;
   const el = $("bgPhoto");
+  if (document.body.classList.contains("notes-only")) { id = null; data = null; }   // 공책만 쓰기: 배경 사진과 그 자리 공백 모두 없음
   if (id && data) {
     el.style.backgroundImage = 'url("' + data + '")'; document.body.classList.add("has-bg");
     $("chatBg").style.backgroundImage = 'url("' + data + '")';
