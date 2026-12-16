@@ -967,9 +967,7 @@ function readChip(l) {
   const oid = otherId(); if (!oid) return null;
   const r = people[oid] && people[oid].lettersRead && people[oid].lettersRead[l.id];
   if (r) {
-    const t = tms(r);
-    const when = fmtDay(t) === fmtDay(Date.now()) ? fmtTime(t) : fmtMonthDay(t) + " " + fmtTime(t);
-    return el("span", "chip read-chip", "읽음 · " + when);
+    return el("span", "chip read-chip", "읽음");   // 읽은 시간은 보여 주지 않음
   }
   if (isSealed(l)) return null;
   if (tms(l.createdAt) < READ_FEATURE_AT) return null;
