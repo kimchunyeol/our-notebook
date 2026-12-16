@@ -47,10 +47,11 @@ body {
 }
 body.has-bg .bg-photo { opacity: 1; }
 /* 공책만 쓰기: 글과 답글만 남기고 나머지는 숨김 (기록은 Firebase에 그대로 있어요) */
-body.notes-only .bg-photo, body.notes-only #moods, body.notes-only .views, body.notes-only #chatView, body.notes-only #togetherView,
+body.notes-only .bg-photo, body.notes-only #moods, body.notes-only .views button[data-v="together"], body.notes-only #togetherView,
 body.notes-only .letter-reacts, body.notes-only .only-full,
 body.notes-only .new-chip, body.notes-only .read-chip, body.notes-only .unread-chip, body.notes-only #myBadge, body.notes-only #unreadBadge { display: none !important; }
 body.notes-only .letter.unread { border-color: var(--line); }
+body.notes-only .views { grid-template-columns: 1fr 1fr; }
 /* 얼굴이 가려지지 않게 제목 아래에 빈자리 */
 body.has-bg header { margin-bottom: min(330px, 44vh); }
 body.has-bg header h1, body.has-bg header .sub, body.has-bg .who > span, body.has-bg .moods-label, body.has-bg .presence {
@@ -641,8 +642,8 @@ button.chat-photo { background: transparent; padding: 0; }
         </div>
         <button type="button" class="ghost" id="lockToggle">켜기</button>
       </div>
-      <h2 class="bell-h only-full">대화 소리</h2>
-      <div class="badge-row only-full">
+      <h2 class="bell-h">대화 소리</h2>
+      <div class="badge-row">
         <div>
           <b>🔔 대화창 소리</b>
           <p class="bell-p">대화창을 보고 있을 때 메시지를 보내면 "뿅", 받으면 "띠링" 소리가 나요. 아이폰 무음 모드에서는 안 나요. 이 기기에만 적용돼요.</p>
@@ -1414,7 +1415,7 @@ function startSession(u) {
 
   // 반응
   let firstReacts = true; reactions = {};
-  if (!NOTES_ONLY) unsubs.push(onSnapshot(query(collection(db, "reactions"), limit(3000)), (snap) => {
+  unsubs.push(onSnapshot(query(collection(db, "reactions"), limit(3000)), (snap) => {
     reactions = {};
     snap.forEach((d) => { const r = d.data(); (reactions[r.target] ||= []).push(r); });
     if (!firstReacts) {
@@ -1430,7 +1431,7 @@ function startSession(u) {
   }, () => {}));
 
   msgLimit = MSG_PAGE; moreLoading = false;
-  if (!NOTES_ONLY) subscribeMessages(u);
+  subscribeMessages(u);
   unsubs.push(() => { if (msgUnsub) { msgUnsub(); msgUnsub = null; } });
 }
 // 대화는 최근 것부터 MSG_PAGE개씩 불러옴. 위로 올리면 더 불러옴 (대화 글은 지워지지 않고 그대로 있어요)
@@ -1682,26 +1683,24 @@ async function purgeHiddenOnce() {
   const delAll = async (col, ids) => { for (let i = 0; i < ids.length; i += 20) await Promise.all(ids.slice(i, i + 20).map((id) => deleteDoc(doc(db, col, id)))); };
   try {
     const photoIds = new Set();
-    const ms = await mine("messages");
-    ms.docs.forEach((d) => { const m = d.data(); if (m.photoId) photoIds.add(m.photoId); if (m.stickerId) photoIds.add(m.stickerId); });
+    // 대화방을 다시 쓰기로 해서 대화 메시지·대화 사진·음성·반응은 지우지 않음
     const wd = await mine("wishdone");
     wd.docs.forEach((d) => { const w = d.data(); if (w.photoId) photoIds.add(w.photoId); });
-    const kinds = await getDocs(query(collection(db, "photos"), where("kind", "in", ["bg", "chat", "sticker"])));
+    const kinds = await getDocs(query(collection(db, "photos"), where("kind", "in", ["bg"])));
     kinds.docs.forEach((d) => { if (d.data().author === uid) photoIds.add(d.id); });
     if (people[uid].bgPhotoId) photoIds.add(people[uid].bgPhotoId);
     // 대화 사진 등 (내가 올린 것만 지워져요)
     for (const id of photoIds) { try { await deleteDoc(doc(db, "photos", id)); } catch (e) {} }
-    await delAll("messages", ms.docs.map((d) => d.id));
     await delAll("wishdone", wd.docs.map((d) => d.id));
-    for (const col of ["voices", "reactions", "wishes", "answers"]) { const q = await mine(col); await delAll(col, q.docs.map((d) => d.id)); }
+    for (const col of ["wishes", "answers"]) { const q = await mine(col); await delAll(col, q.docs.map((d) => d.id)); }
     // 같이 쓰던 배경 사진 설정
     try { await setDoc(doc(db, "settings", "couple"), { bgPhotoId: deleteField(), bgBy: deleteField() }, { merge: true }); } catch (e) {}
     // 내 정보에서 기분·생일·위치·대화 읽음 같은 것 지움 (이름, 글 읽음 기록, 잠금·알림 설정은 그대로)
     await setDoc(doc(db, "people", uid), {
-      mood: deleteField(), birthday: deleteField(), loc: deleteField(), locOn: deleteField(), chatReadAt: deleteField(),
-      typingAt: deleteField(), bgPhotoId: deleteField(), purgedV1: Date.now(),
+      mood: deleteField(), birthday: deleteField(), loc: deleteField(), locOn: deleteField(),
+      bgPhotoId: deleteField(), purgedV1: Date.now(),
     }, { merge: true });
-    try { ["nb-view", "nb-bg-chat", "nb-chat-sound", "nb-loc-on"].forEach((k) => localStorage.removeItem(k)); } catch (e) {}
+    try { ["nb-bg-chat", "nb-loc-on"].forEach((k) => localStorage.removeItem(k)); } catch (e) {}
   } catch (e) {
     purgeRunning = false;   // 다음에 공책을 열 때 다시 시도
     return;
@@ -2454,10 +2453,10 @@ let msgs = [], firstMsgs = true, msgsLoaded = false, chatPending = [], pickedMsg
 let view = "note";
 // 공책만 쓰기 (대화·함께 화면은 숨김). 다시 쓰려면 false 로
 const NOTES_ONLY = document.body.classList.contains("notes-only");
-try { const v = localStorage.getItem("nb-view"); if (!NOTES_ONLY && (v === "chat" || v === "together")) view = v; } catch (e) {}
+try { const v = localStorage.getItem("nb-view"); if (v === "chat" || (!NOTES_ONLY && v === "together")) view = v; } catch (e) {}
 // 알림에서 들어온 경우 (#chat / #note / #together) 그 화면으로 바로
 if (["#chat", "#note", "#together"].includes(location.hash)) {
-  view = NOTES_ONLY ? "note" : location.hash.slice(1);
+  view = NOTES_ONLY && location.hash === "#together" ? "note" : location.hash.slice(1);
   try { history.replaceState(null, "", location.pathname); } catch (e) {}
 }
 
@@ -2466,7 +2465,7 @@ const myChatRead = () => (me && people[me.uid] && people[me.uid].chatReadAt) ? t
 function chatUnread() { if (!me) return 0; const r = myChatRead(); return msgs.filter((m) => m.author !== me.uid && tms(m.createdAt) > r).length; }
 
 function setView(v) {
-  if (NOTES_ONLY) v = "note";
+  if (NOTES_ONLY && v === "together") v = "note";   // 공책만 쓰기: 공책과 대화만
   view = v;
   if (v !== "chat" && !$("gallery").hidden) closeGallery();
   try { localStorage.setItem("nb-view", v); } catch (e) {}
@@ -2489,8 +2488,8 @@ const VIEW_ORDER = ["note", "chat", "together"];
 const SWIPE_SKIP = 'input, textarea, select, .react-picker, .mood-pick, .viewer, .gallery, .lock, [contenteditable="true"]';
 let swipeStart = null;
 function goView(dir) {
-  if (NOTES_ONLY) return false;
-  const i = VIEW_ORDER.indexOf(view), next = VIEW_ORDER[i + dir];
+  const order = NOTES_ONLY ? ["note", "chat"] : VIEW_ORDER;
+  const i = order.indexOf(view), next = order[i + dir];
   if (!next) return false;
   if (view === "chat") $("chatIn").blur();
   setView(next);
@@ -3619,7 +3618,7 @@ function render() {
   const togNew = view === "together" && document.visibilityState === "visible" ? 0 : togetherNew();
   $("togetherBadge").textContent = String(togNew);
   $("togetherBadge").hidden = togNew === 0;
-  const all = NOTES_ONLY ? total : total + chatNew + togNew;
+  const all = NOTES_ONLY ? total + chatNew : total + chatNew + togNew;
   if (!titleTimer) document.title = (all ? "(" + all + ") " : "") + "우리 둘의 공책";
   setIconBadge(NOTES_ONLY ? 0 : all);   // 공책만 쓰기: 앱 아이콘 숫자도 없음
 
