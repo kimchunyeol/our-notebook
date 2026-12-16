@@ -660,6 +660,7 @@ button.chat-photo { background: transparent; padding: 0; }
         </div>
         <input type="file" id="bgIn" accept="image/*" hidden>
       </div>
+      <div class="only-full">
       <h2 class="bell-h">휴대폰 알림 받기</h2>
       <div class="badge-row notify-master">
         <div>
@@ -697,6 +698,7 @@ button.chat-photo { background: transparent; padding: 0; }
       <div class="row">
         <span class="count" id="bellState"></span>
         <button type="button" class="primary" id="testPush">시험 알림 보내기</button>
+      </div>
       </div>
     </section>
 
@@ -1023,8 +1025,9 @@ function checkComings() {
 let titleTimer = null;
 // 상대 소식 안내: "알림 받기" 스위치를 꺼 두면 공책 안 안내도 띄우지 않음
 const notifyOff = () => !!(me && people[me.uid] && people[me.uid].notify && people[me.uid].notify.off === true);
-function newsToast(msg, ms) { if (!notifyOff()) toast(msg, ms); }
+function newsToast(msg, ms) { if (!notifyOff() && !document.body.classList.contains("notes-only")) toast(msg, ms); }
 function alertPerson(msg) {
+  if (document.body.classList.contains("notes-only")) return;   // 공책만 쓰기: 알림 없음
   if (notifyOff()) return;
   toast(msg, 6000);
   if (document.visibilityState !== "visible") {
@@ -1667,7 +1670,16 @@ async function enablePush(fromButton) {
   return true;
 }
 let pushChecked = false;
-function refreshPushOnce() { if (pushChecked || !me) return; pushChecked = true; enablePush(false).catch(() => {}); }
+// 공책만 쓰기: 내 알림 받는 주소를 치워 둠 → 상대 공책이 옛 버전이어도 알림이 오지 않음 (기록은 pushSubsOff 등에 보관)
+function notesOnlyNoPush() {
+  const mp = myP(); if (!me || !mp) return;
+  if (mp.notify && mp.notify.off === true && !Object.keys(mp.pushSubs || {}).length && !mp.ntfyTopic) return;
+  const ch = { notify: { ...myPrefs(), off: true }, pushSubsOff: { ...(mp.pushSubsOff || {}), ...(mp.pushSubs || {}) }, pushSubs: {}, ntfyTopicOff: mp.ntfyTopic || mp.ntfyTopicOff || "", ntfyTopic: "" };
+  Object.assign(people[me.uid], ch);
+  updateDoc(doc(db, "people", me.uid), ch).catch(() => {});
+  try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch (e) {}
+}
+function refreshPushOnce() { if (pushChecked || !me) return; pushChecked = true; if (document.body.classList.contains("notes-only")) { notesOnlyNoPush(); return; } enablePush(false).catch(() => {}); }
 // 상대의 알림 받는 기기 (60일 넘게 안 연 기기는 뺌)
 const pushSubsOf = (p) => Object.values((p && p.pushSubs) || {}).filter((s) => s && s.endpoint && Date.now() - (s.at || 0) < 60 * 86400000);
 async function sendWebPush(subs, payload) {
@@ -1717,6 +1729,7 @@ $("testPush").addEventListener("click", async () => {
 // 상대에게 알림 보내기 — 상대가 지금 공책을 보고 있으면 보내지 않음
 // where: 반응 알림일 때 "chat"(대화) 또는 "note"(공책)
 function pushOther(kind, text, where) {
+  if (document.body.classList.contains("notes-only")) return;   // 공책만 쓰기: 상대에게 알림 보내지 않음
   const oid = otherId(); if (!oid) return;
   const o = people[oid];
   const webSubs = PUSH_URL ? pushSubsOf(o) : [];
@@ -3570,7 +3583,7 @@ function render() {
   $("togetherBadge").hidden = togNew === 0;
   const all = NOTES_ONLY ? total : total + chatNew + togNew;
   if (!titleTimer) document.title = (all ? "(" + all + ") " : "") + "우리 둘의 공책";
-  setIconBadge(all);
+  setIconBadge(NOTES_ONLY ? 0 : all);   // 공책만 쓰기: 앱 아이콘 숫자도 없음
 
   const list = $("list");
   // 다시 그려도 쓰던 답글이 지워지지 않게 보관
