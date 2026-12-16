@@ -46,6 +46,9 @@ body {
   .bg-photo { -webkit-mask-image: linear-gradient(to right, transparent, #000 14%, #000 86%, transparent); mask-image: linear-gradient(to right, transparent, #000 14%, #000 86%, transparent); }
 }
 body.has-bg .bg-photo { opacity: 1; }
+/* 공책만 쓰기: 글과 답글만 남기고 나머지는 숨김 (기록은 Firebase에 그대로 있어요) */
+body.notes-only .bg-photo, body.notes-only #moods, body.notes-only .views, body.notes-only #chatView, body.notes-only #togetherView,
+body.notes-only .letter-reacts, body.notes-only .only-full { display: none !important; }
 /* 얼굴이 가려지지 않게 제목 아래에 빈자리 */
 body.has-bg header { margin-bottom: min(330px, 44vh); }
 body.has-bg header h1, body.has-bg header .sub, body.has-bg .who > span, body.has-bg .moods-label, body.has-bg .presence {
@@ -583,7 +586,7 @@ button.chat-photo { background: transparent; padding: 0; }
 .viewer button#viewerSave { right: auto; left: max(12px, env(safe-area-inset-left, 0px)); }
 </style>
 </head>
-<body>
+<body class="notes-only">
 <div class="bg-photo" id="bgPhoto" aria-hidden="true"></div>
 <div class="wrap">
   <header>
@@ -636,16 +639,16 @@ button.chat-photo { background: transparent; padding: 0; }
         </div>
         <button type="button" class="ghost" id="lockToggle">켜기</button>
       </div>
-      <h2 class="bell-h">대화 소리</h2>
-      <div class="badge-row">
+      <h2 class="bell-h only-full">대화 소리</h2>
+      <div class="badge-row only-full">
         <div>
           <b>🔔 대화창 소리</b>
           <p class="bell-p">대화창을 보고 있을 때 메시지를 보내면 "뿅", 받으면 "띠링" 소리가 나요. 아이폰 무음 모드에서는 안 나요. 이 기기에만 적용돼요.</p>
         </div>
         <button type="button" class="ghost" id="soundToggle">끄기</button>
       </div>
-      <h2 class="bell-h">배경 사진</h2>
-      <div class="badge-row">
+      <h2 class="bell-h only-full">배경 사진</h2>
+      <div class="badge-row only-full">
         <div>
           <b>🖼️ 첫 화면 배경</b>
           <p class="bell-p" id="bgState">공책 첫 화면 뒤에 사진을 깔아요. 두 분 화면에 같이 보여요.</p>
@@ -686,7 +689,7 @@ button.chat-photo { background: transparent; padding: 0; }
       </details>
       <fieldset class="bell-opts">
         <legend>이럴 때 알려 주세요</legend>
-        <label><input type="checkbox" id="optMsg" checked> 대화 메시지가 왔을 때</label>
+        <label class="only-full"><input type="checkbox" id="optMsg" checked> 대화 메시지가 왔을 때</label>
         <label><input type="checkbox" id="optNote" checked> 공책에 새 글이나 답글이 달렸을 때</label>
         <label id="optEnterRow" hidden><input type="checkbox" id="optEnter" checked> <span id="optEnterText">상대가 공책에 들어왔을 때</span></label>
         <label><input type="checkbox" id="optPreview"> 알림에 메시지 내용도 보여 주기</label>
@@ -2397,10 +2400,12 @@ document.addEventListener("visibilitychange", () => {
 // ================= 대화 =================
 let msgs = [], firstMsgs = true, msgsLoaded = false, chatPending = [], pickedMsg = null, readWriting = false;
 let view = "note";
-try { const v = localStorage.getItem("nb-view"); if (v === "chat" || v === "together") view = v; } catch (e) {}
+// 공책만 쓰기 (대화·함께 화면은 숨김). 다시 쓰려면 false 로
+const NOTES_ONLY = document.body.classList.contains("notes-only");
+try { const v = localStorage.getItem("nb-view"); if (!NOTES_ONLY && (v === "chat" || v === "together")) view = v; } catch (e) {}
 // 알림에서 들어온 경우 (#chat / #note / #together) 그 화면으로 바로
 if (["#chat", "#note", "#together"].includes(location.hash)) {
-  view = location.hash.slice(1);
+  view = NOTES_ONLY ? "note" : location.hash.slice(1);
   try { history.replaceState(null, "", location.pathname); } catch (e) {}
 }
 
@@ -2409,6 +2414,7 @@ const myChatRead = () => (me && people[me.uid] && people[me.uid].chatReadAt) ? t
 function chatUnread() { if (!me) return 0; const r = myChatRead(); return msgs.filter((m) => m.author !== me.uid && tms(m.createdAt) > r).length; }
 
 function setView(v) {
+  if (NOTES_ONLY) v = "note";
   view = v;
   if (v !== "chat" && !$("gallery").hidden) closeGallery();
   try { localStorage.setItem("nb-view", v); } catch (e) {}
@@ -2431,6 +2437,7 @@ const VIEW_ORDER = ["note", "chat", "together"];
 const SWIPE_SKIP = 'input, textarea, select, .react-picker, .mood-pick, .viewer, .gallery, .lock, [contenteditable="true"]';
 let swipeStart = null;
 function goView(dir) {
+  if (NOTES_ONLY) return false;
   const i = VIEW_ORDER.indexOf(view), next = VIEW_ORDER[i + dir];
   if (!next) return false;
   if (view === "chat") $("chatIn").blur();
@@ -3560,7 +3567,7 @@ function render() {
   const togNew = view === "together" && document.visibilityState === "visible" ? 0 : togetherNew();
   $("togetherBadge").textContent = String(togNew);
   $("togetherBadge").hidden = togNew === 0;
-  const all = total + chatNew + togNew;
+  const all = NOTES_ONLY ? total : total + chatNew + togNew;
   if (!titleTimer) document.title = (all ? "(" + all + ") " : "") + "우리 둘의 공책";
   setIconBadge(all);
 
