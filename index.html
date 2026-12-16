@@ -49,7 +49,7 @@ body.has-bg .bg-photo { opacity: 1; }
 /* 공책만 쓰기: 글과 답글만 남기고 나머지는 숨김 (기록은 Firebase에 그대로 있어요) */
 body.notes-only .bg-photo, body.notes-only #moods, body.notes-only .views, body.notes-only #chatView, body.notes-only #togetherView,
 body.notes-only .letter-reacts, body.notes-only .only-full,
-body.notes-only .new-chip, body.notes-only #myBadge, body.notes-only #unreadBadge { display: none !important; }
+body.notes-only .new-chip, body.notes-only .read-chip, body.notes-only .unread-chip, body.notes-only #myBadge, body.notes-only #unreadBadge { display: none !important; }
 body.notes-only .letter.unread { border-color: var(--line); }
 /* 얼굴이 가려지지 않게 제목 아래에 빈자리 */
 body.has-bg header { margin-bottom: min(330px, 44vh); }
@@ -959,6 +959,7 @@ const countNew = (item) => isNew(item) && !ackIds.has(readKeyOf(item));
 const READ_FEATURE_AT = Date.parse("2026-11-29T00:00:00+09:00");
 function recordLetterRead(l) {
   if (!me || l.author === me.uid || isSealed(l)) return;
+  if (NOTES_ONLY) return;   // 공책만 쓰기: 읽음 기록도 남기지 않음
   const mine = people[me.uid] && people[me.uid].lettersRead;
   if (mine && mine[l.id]) return;
   setDoc(doc(db, "people", me.uid), { lettersRead: { [l.id]: serverTimestamp() } }, { merge: true }).catch(() => {});
