@@ -903,7 +903,7 @@ const firebaseConfig = {
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { initializeAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, indexedDBLocalPersistence, browserLocalPersistence }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, collection, doc, addDoc, updateDoc, deleteDoc, setDoc, getDoc, getDocFromServer, getDocs, onSnapshot, query, where, orderBy, limit, serverTimestamp }
+import { getFirestore, collection, doc, addDoc, updateDoc, deleteDoc, setDoc, getDoc, getDocFromServer, getDocs, onSnapshot, deleteField, query, where, orderBy, limit, serverTimestamp }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const $ = (id) => document.getElementById(id);
@@ -1379,7 +1379,7 @@ function startSession(u) {
 
   // 오늘의 질문 답
   let firstAnswers = true; answers = [];
-  unsubs.push(onSnapshot(query(collection(db, "answers"), orderBy("createdAt", "desc"), limit(400)), (snap) => {
+  if (!NOTES_ONLY) unsubs.push(onSnapshot(query(collection(db, "answers"), orderBy("createdAt", "desc"), limit(400)), (snap) => {
     answers = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
     if (!firstAnswers) for (const c of snap.docChanges()) {
       const a = c.doc.data();
@@ -1392,7 +1392,7 @@ function startSession(u) {
 
   // 함께 하고 싶은 것
   let firstWishes = true, firstDone = true; wishes = []; wishDone = {}; wishesLoaded = false;
-  unsubs.push(onSnapshot(query(collection(db, "wishes"), limit(1000)), (snap) => {
+  if (!NOTES_ONLY) unsubs.push(onSnapshot(query(collection(db, "wishes"), limit(1000)), (snap) => {
     wishes = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
     if (!firstWishes) for (const c of snap.docChanges()) {
       const w = c.doc.data();
@@ -1402,7 +1402,7 @@ function startSession(u) {
     if (view === "together" && document.visibilityState === "visible") markTogetherRead();
     renderTogether(); render();
   }, () => { wishesLoaded = true; renderTogether(); }));
-  unsubs.push(onSnapshot(query(collection(db, "wishdone"), limit(1000)), (snap) => {
+  if (!NOTES_ONLY) unsubs.push(onSnapshot(query(collection(db, "wishdone"), limit(1000)), (snap) => {
     wishDone = {}; snap.forEach((d) => (wishDone[d.id] = d.data({ serverTimestamps: "estimate" })));
     if (!firstDone) for (const c of snap.docChanges()) {
       const d = c.doc.data(), w = wishes.find((x) => x.id === c.doc.id);
@@ -1415,7 +1415,7 @@ function startSession(u) {
 
   // 반응
   let firstReacts = true; reactions = {};
-  unsubs.push(onSnapshot(query(collection(db, "reactions"), limit(3000)), (snap) => {
+  if (!NOTES_ONLY) unsubs.push(onSnapshot(query(collection(db, "reactions"), limit(3000)), (snap) => {
     reactions = {};
     snap.forEach((d) => { const r = d.data(); (reactions[r.target] ||= []).push(r); });
     if (!firstReacts) {
@@ -1431,7 +1431,7 @@ function startSession(u) {
   }, () => {}));
 
   msgLimit = MSG_PAGE; moreLoading = false;
-  subscribeMessages(u);
+  if (!NOTES_ONLY) subscribeMessages(u);
   unsubs.push(() => { if (msgUnsub) { msgUnsub(); msgUnsub = null; } });
 }
 // 대화는 최근 것부터 MSG_PAGE개씩 불러옴. 위로 올리면 더 불러옴 (대화 글은 지워지지 않고 그대로 있어요)
@@ -1672,6 +1672,43 @@ async function enablePush(fromButton) {
   return true;
 }
 let pushChecked = false;
+// ===== 공책만 쓰기: 숨겨 둔 기록을 영구 삭제 (각자 자기가 쓴 것만 지울 수 있어서, 두 분 각자 공책을 열 때 한 번씩) =====
+// 지우는 것: 대화 메시지·대화 사진·스티커, 음성 메시지, 반응, 함께 하고 싶은 것과 체크(사진 포함), 오늘의 질문 답,
+//            배경 사진, 내 기분·생일·위치 등. 공책 글·답글·글 사진은 그대로 둠
+let purgeRunning = false;
+async function purgeHiddenOnce() {
+  if (purgeRunning || !me || !people[me.uid] || people[me.uid].purgedV1) return;
+  purgeRunning = true;
+  const uid = me.uid, mine = (col) => getDocs(query(collection(db, col), where("author", "==", uid)));
+  const delAll = async (col, ids) => { for (let i = 0; i < ids.length; i += 20) await Promise.all(ids.slice(i, i + 20).map((id) => deleteDoc(doc(db, col, id)))); };
+  try {
+    const photoIds = new Set();
+    const ms = await mine("messages");
+    ms.docs.forEach((d) => { const m = d.data(); if (m.photoId) photoIds.add(m.photoId); if (m.stickerId) photoIds.add(m.stickerId); });
+    const wd = await mine("wishdone");
+    wd.docs.forEach((d) => { const w = d.data(); if (w.photoId) photoIds.add(w.photoId); });
+    const kinds = await getDocs(query(collection(db, "photos"), where("kind", "in", ["bg", "chat", "sticker"])));
+    kinds.docs.forEach((d) => { if (d.data().author === uid) photoIds.add(d.id); });
+    if (people[uid].bgPhotoId) photoIds.add(people[uid].bgPhotoId);
+    // 대화 사진 등 (내가 올린 것만 지워져요)
+    for (const id of photoIds) { try { await deleteDoc(doc(db, "photos", id)); } catch (e) {} }
+    await delAll("messages", ms.docs.map((d) => d.id));
+    await delAll("wishdone", wd.docs.map((d) => d.id));
+    for (const col of ["voices", "reactions", "wishes", "answers"]) { const q = await mine(col); await delAll(col, q.docs.map((d) => d.id)); }
+    // 같이 쓰던 배경 사진 설정
+    try { await setDoc(doc(db, "settings", "couple"), { bgPhotoId: deleteField(), bgBy: deleteField() }, { merge: true }); } catch (e) {}
+    // 내 정보에서 기분·생일·위치·대화 읽음 같은 것 지움 (이름, 글 읽음 기록, 잠금·알림 설정은 그대로)
+    await setDoc(doc(db, "people", uid), {
+      mood: deleteField(), birthday: deleteField(), loc: deleteField(), locOn: deleteField(), chatReadAt: deleteField(),
+      typingAt: deleteField(), bgPhotoId: deleteField(), purgedV1: Date.now(),
+    }, { merge: true });
+    try { ["nb-view", "nb-bg-chat", "nb-chat-sound", "nb-loc-on"].forEach((k) => localStorage.removeItem(k)); } catch (e) {}
+  } catch (e) {
+    purgeRunning = false;   // 다음에 공책을 열 때 다시 시도
+    return;
+  }
+  purgeRunning = false;
+}
 // 공책만 쓰기: 내 알림 받는 주소를 치워 둠 → 상대 공책이 옛 버전이어도 알림이 오지 않음 (기록은 pushSubsOff 등에 보관)
 function notesOnlyNoPush() {
   const mp = myP(); if (!me || !mp) return;
@@ -1681,7 +1718,7 @@ function notesOnlyNoPush() {
   updateDoc(doc(db, "people", me.uid), ch).catch(() => {});
   try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch (e) {}
 }
-function refreshPushOnce() { if (pushChecked || !me) return; pushChecked = true; if (document.body.classList.contains("notes-only")) { notesOnlyNoPush(); return; } enablePush(false).catch(() => {}); }
+function refreshPushOnce() { if (pushChecked || !me) return; pushChecked = true; if (document.body.classList.contains("notes-only")) { notesOnlyNoPush(); setTimeout(purgeHiddenOnce, 1500); return; } enablePush(false).catch(() => {}); }
 // 상대의 알림 받는 기기 (60일 넘게 안 연 기기는 뺌)
 const pushSubsOf = (p) => Object.values((p && p.pushSubs) || {}).filter((s) => s && s.endpoint && Date.now() - (s.at || 0) < 60 * 86400000);
 async function sendWebPush(subs, payload) {
