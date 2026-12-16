@@ -48,7 +48,9 @@ body {
 body.has-bg .bg-photo { opacity: 1; }
 /* 공책만 쓰기: 글과 답글만 남기고 나머지는 숨김 (기록은 Firebase에 그대로 있어요) */
 body.notes-only .bg-photo, body.notes-only #moods, body.notes-only .views, body.notes-only #chatView, body.notes-only #togetherView,
-body.notes-only .letter-reacts, body.notes-only .only-full { display: none !important; }
+body.notes-only .letter-reacts, body.notes-only .only-full,
+body.notes-only .new-chip, body.notes-only #myBadge, body.notes-only #unreadBadge { display: none !important; }
+body.notes-only .letter.unread { border-color: var(--line); }
 /* 얼굴이 가려지지 않게 제목 아래에 빈자리 */
 body.has-bg header { margin-bottom: min(330px, 44vh); }
 body.has-bg header h1, body.has-bg header .sub, body.has-bg .who > span, body.has-bg .moods-label, body.has-bg .presence {
@@ -3620,8 +3622,8 @@ function render() {
     const daysLeft = sealed ? Math.ceil((l.openAt - Date.now()) / 86400000) : 0;
     if (sealed) top.append(el("span", "chip capsule-chip", "💌 " + fmtMonthDay(l.openAt) + "에 열려요"));
     else if (opened) top.append(el("span", "chip capsule-chip", "💌 타임캡슐"));
-    if (unread) top.append(el("span", "chip", sealedForMe ? "타임캡슐 도착" : opened ? "오늘 열렸어요" : "새 글"));
-    else if (newReply) top.append(el("span", "chip", "새 답글"));
+    if (unread) top.append(el("span", "chip new-chip", sealedForMe ? "타임캡슐 도착" : opened ? "오늘 열렸어요" : "새 글"));
+    else if (newReply) top.append(el("span", "chip new-chip", "새 답글"));
     if (mine) { const rc = readChip(l); if (rc) top.append(rc); }
     const firstLine = (l.body || "").split("\n").find((s) => s.trim()) || "";
     const ttl = sealedForMe
@@ -3681,7 +3683,7 @@ function render() {
     for (const r of myReplies) {
       const p = el("p", "reply");
       p.append(el("span", "rn", nameOf(r.author)), linkify(r.text || ""), el("span", "rt", fmtTime(tms(r.createdAt))));
-      if (isNew(r)) p.append(el("span", "chip", "새 답글"));
+      if (isNew(r)) p.append(el("span", "chip new-chip", "새 답글"));
       box.append(p);
     }
     const f = el("form", "reply-form");
