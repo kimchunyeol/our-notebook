@@ -47,11 +47,12 @@ body {
 }
 body.has-bg .bg-photo { opacity: 1; }
 /* 공책만 쓰기: 글과 답글만 남기고 나머지는 숨김 (기록은 Firebase에 그대로 있어요) */
-body.notes-only .bg-photo, body.notes-only #moods, body.notes-only .views button[data-v="together"], body.notes-only #togetherView,
+body.notes-only .bg-photo, body.notes-only #moods, body.notes-only #bdayCard, body.notes-only #qCard, body.notes-only #wishForm, body.notes-only #wishProgress, body.notes-only #wishList, body.notes-only #togetherBadge,
 body.notes-only .letter-reacts, body.notes-only .only-full,
 body.notes-only .new-chip, body.notes-only .read-chip, body.notes-only .unread-chip, body.notes-only #myBadge, body.notes-only #unreadBadge { display: none !important; }
 body.notes-only .letter.unread { border-color: var(--line); }
-body.notes-only .views { grid-template-columns: 1fr 1fr; }
+body.notes-only .views button[data-v="together"] .tog-full { display: none; }
+body.notes-only .views button[data-v="together"]::before { content: "지도"; }
 /* 얼굴이 가려지지 않게 제목 아래에 빈자리 */
 body.has-bg header { margin-bottom: min(330px, 44vh); }
 body.has-bg header h1, body.has-bg header .sub, body.has-bg .who > span, body.has-bg .moods-label, body.has-bg .presence {
@@ -708,7 +709,7 @@ button.chat-photo { background: transparent; padding: 0; }
     <nav class="views" aria-label="화면 바꾸기">
       <button type="button" data-v="note" aria-pressed="true">공책<span class="badge" id="noteBadge" hidden></span></button>
       <button type="button" data-v="chat" aria-pressed="false">대화<span class="badge" id="chatBadge" hidden></span></button>
-      <button type="button" data-v="together" aria-pressed="false">함께<span class="badge" id="togetherBadge" hidden></span></button>
+      <button type="button" data-v="together" aria-pressed="false"><span class="tog-full">함께</span><span class="badge" id="togetherBadge" hidden></span></button>
     </nav>
 
     <!-- 대화 -->
@@ -836,7 +837,7 @@ button.chat-photo { background: transparent; padding: 0; }
         <details class="q-past" id="qPast" hidden><summary>지난 질문 보기</summary><div id="qPastList"></div></details>
       </section>
       <!-- 서로 어디쯤: 각자 "내 위치 보내기"를 켠 사람의 위치만 상대에게 보여요 -->
-      <section class="card where" id="whereCard" aria-label="서로 어디쯤" hidden>
+      <section class="card where" id="whereCard" aria-label="서로 어디쯤">
         <div class="where-head">
           <h3>📍 서로 어디쯤</h3>
           <label class="where-switch"><input type="checkbox" id="locOn"><span>내 위치 보내기</span></label>
@@ -1324,7 +1325,7 @@ function startSession(u) {
     drawPresence();
     drawTyping();
     syncBg();
-    clearMyLoc();
+    drawWhere();
     drawBirthdays();
     if (!$("bellPanel").hidden) { drawBell(); drawBadgeState(); }
     if (!(snap.metadata && snap.metadata.fromCache)) { maybePushEnter(); refreshPushOnce(); }
@@ -1696,10 +1697,10 @@ async function purgeHiddenOnce() {
     try { await setDoc(doc(db, "settings", "couple"), { bgPhotoId: deleteField(), bgBy: deleteField() }, { merge: true }); } catch (e) {}
     // 내 정보에서 기분·생일·위치·대화 읽음 같은 것 지움 (이름, 글 읽음 기록, 잠금·알림 설정은 그대로)
     await setDoc(doc(db, "people", uid), {
-      mood: deleteField(), birthday: deleteField(), loc: deleteField(), locOn: deleteField(),
+      mood: deleteField(), birthday: deleteField(),
       bgPhotoId: deleteField(), purgedV1: Date.now(),
     }, { merge: true });
-    try { ["nb-bg-chat", "nb-loc-on"].forEach((k) => localStorage.removeItem(k)); } catch (e) {}
+    try { ["nb-bg-chat"].forEach((k) => localStorage.removeItem(k)); } catch (e) {}
   } catch (e) {
     purgeRunning = false;   // 다음에 공책을 열 때 다시 시도
     return;
@@ -2459,10 +2460,10 @@ let msgs = [], firstMsgs = true, msgsLoaded = false, chatPending = [], pickedMsg
 let view = "note";
 // 공책만 쓰기 (대화·함께 화면은 숨김). 다시 쓰려면 false 로
 const NOTES_ONLY = document.body.classList.contains("notes-only");
-try { const v = localStorage.getItem("nb-view"); if (v === "chat" || (!NOTES_ONLY && v === "together")) view = v; } catch (e) {}
+try { const v = localStorage.getItem("nb-view"); if (v === "chat" || v === "together") view = v; } catch (e) {}
 // 알림에서 들어온 경우 (#chat / #note / #together) 그 화면으로 바로
 if (["#chat", "#note", "#together"].includes(location.hash)) {
-  view = NOTES_ONLY && location.hash === "#together" ? "note" : location.hash.slice(1);
+  view = location.hash.slice(1);
   try { history.replaceState(null, "", location.pathname); } catch (e) {}
 }
 
@@ -2471,7 +2472,7 @@ const myChatRead = () => (me && people[me.uid] && people[me.uid].chatReadAt) ? t
 function chatUnread() { if (!me) return 0; const r = myChatRead(); return msgs.filter((m) => m.author !== me.uid && tms(m.createdAt) > r).length; }
 
 function setView(v) {
-  if (NOTES_ONLY && v === "together") v = "note";   // 공책만 쓰기: 공책과 대화만
+
   view = v;
   if (v !== "chat" && !$("gallery").hidden) closeGallery();
   try { localStorage.setItem("nb-view", v); } catch (e) {}
@@ -2494,7 +2495,7 @@ const VIEW_ORDER = ["note", "chat", "together"];
 const SWIPE_SKIP = 'input, textarea, select, .react-picker, .mood-pick, .viewer, .gallery, .lock, [contenteditable="true"]';
 let swipeStart = null;
 function goView(dir) {
-  const order = NOTES_ONLY ? ["note", "chat"] : VIEW_ORDER;
+  const order = VIEW_ORDER;
   const i = order.indexOf(view), next = order[i + dir];
   if (!next) return false;
   if (view === "chat") $("chatIn").blur();
@@ -3423,15 +3424,13 @@ const LOC_KEY = "nb-loc-on", LOC_MIN = 15000, LOC_IDLE = 60000;   // 열어 둔 
 let locWatch = null, locLastSent = null, locSending = false, locRetry = null;
 // 이 기기에 켜고 끈 기록이 없는데(사파리가 오래된 기록을 지우기도 해요) 서버에는 "켜짐"이면, 휴대폰에서는 켜진 것으로 이어 감
 // 위치 기능은 꺼 둠: 보내지 않고, 예전에 저장된 내 위치는 공책을 열 때 지움
-const locWanted = () => false;
-let locCleared = false;
-function clearMyLoc() {
-  if (locCleared || !me || !people[me.uid]) return;
-  locCleared = true;
-  try { localStorage.removeItem("nb-loc-on"); } catch (e) {}
-  const p = people[me.uid];
-  if (p.loc || p.locOn) setDoc(doc(db, "people", me.uid), { loc: null, locOn: false }, { merge: true }).catch(() => { locCleared = false; });
-}
+const locWanted = () => {
+  try {
+    const v = localStorage.getItem(LOC_KEY);
+    if (v === null && me && people[me.uid] && people[me.uid].locOn && matchMedia("(pointer: coarse)").matches) { localStorage.setItem(LOC_KEY, "1"); return true; }
+    return v === "1";
+  } catch (e) { return false; }
+};
 let locLastErr = "";
 function kmBetween(a, b) {
   const R = 6371, r = Math.PI / 180, dLa = (b.lat - a.lat) * r, dLo = (b.lng - a.lng) * r;
@@ -3560,7 +3559,6 @@ async function showWhereMap(lat, lng, name) {
   }
 }
 function drawWhere() {
-  if ($("whereCard").hidden) return;   // 위치 기능 꺼 둠
   if (!me) return;
   const oid = otherId(), o = oid ? people[oid] : null, mine = myP();
   const name = o ? o.name : "그분";
