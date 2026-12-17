@@ -3471,6 +3471,7 @@ async function sendLoc(pos, force) {
     if (place == null) { await save(""); place = await placeName(here.lat, here.lng); if (place) await save(place); }
     else await save(place);
     locLastSent = { ...here, place, t: now }; locLastErr = "";
+    drawWhere();   // 내 점도 바로 지도에
   } catch (e) {} finally { locSending = false; }
 }
 function locError(e) {
@@ -3512,9 +3513,9 @@ $("locOn").addEventListener("change", async () => {
   }
   drawWhere();
 });
-let whereMapKey = "";
+let whereMapKey = "", whereMapPts = "";
 // 지도: Leaflet(무료 지도 도구)로 그려서 위치가 바뀌면 표시만 부드럽게 옮김. 못 불러오면 예전처럼 그림 지도
-let wMap = null, wMarker = null, leafletP = null;
+let wMap = null, leafletP = null;
 function loadLeaflet() {
   if (window.L) return Promise.resolve(window.L);
   if (leafletP) return leafletP;
@@ -3534,28 +3535,46 @@ function loadLeaflet() {
   leafletP.catch(() => { leafletP = null; });
   return leafletP;
 }
-async function showWhereMap(lat, lng, name) {
+// 지도에 두 사람 점을 찍음: 그분은 분홍, 나는 파랑. 처음엔 둘 다 보이게 맞추고, 그다음엔 점만 부드럽게 옮김
+let wMarkers = {}, wFitted = "";
+async function showWhereMap(points) {
   const box = $("whereMap");
+  if (!points.length) return;
   try {
     const L = await loadLeaflet();
     if (!wMap || !box.contains(wMap.getContainer())) {
-      box.replaceChildren();
+      box.replaceChildren(); wMarkers = {}; wFitted = "";
       const div = el("div", "leaf"); box.append(div);
-      wMap = L.map(div, { zoomControl: true, attributionControl: true }).setView([lat, lng], 15);
-      // 지도 칸이 보이거나 크기가 바뀌면 지도를 다시 맞춤 (안 하면 한 조각만 보이고 나머지가 회색)
-      if (window.ResizeObserver) new ResizeObserver(() => { if (wMap && div.offsetWidth) { wMap.invalidateSize(); wMarker && wMap.panTo(wMarker.getLatLng(), { animate: false }); } }).observe(div);
+      wMap = L.map(div, { zoomControl: true, attributionControl: true }).setView([points[0].lat, points[0].lng], 15);
+      if (window.ResizeObserver) new ResizeObserver(() => { if (wMap && div.offsetWidth) { wMap.invalidateSize(); fitWhere(true); } }).observe(div);
       L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(wMap);
-      wMarker = L.circleMarker([lat, lng], { radius: 9, color: "#fff", weight: 3, fillColor: "#E0567A", fillOpacity: 1 }).addTo(wMap).bindTooltip(name, { permanent: true, direction: "top", offset: [0, -8] });
-      for (const ms of [50, 300, 1000]) setTimeout(() => { if (wMap) { wMap.invalidateSize(); wMap.panTo([lat, lng], { animate: false }); } }, ms);
-    } else {
-      wMarker.setLatLng([lat, lng]);
-      if (!wMap.getBounds().pad(-0.2).contains([lat, lng])) wMap.panTo([lat, lng]);
+      for (const ms of [50, 300, 1000]) setTimeout(() => { if (wMap) { wMap.invalidateSize(); fitWhere(true); } }, ms);
     }
+    const keys = new Set(points.map((p) => p.key));
+    for (const k of Object.keys(wMarkers)) if (!keys.has(k)) { wMarkers[k].remove(); delete wMarkers[k]; }
+    for (const p of points) {
+      if (wMarkers[p.key]) wMarkers[p.key].setLatLng([p.lat, p.lng]);
+      else wMarkers[p.key] = L.circleMarker([p.lat, p.lng], { radius: 9, color: "#fff", weight: 3, fillColor: p.color, fillOpacity: 1 }).addTo(wMap)
+        .bindTooltip(p.name, { permanent: true, direction: "top", offset: [0, -8] });
+    }
+    fitWhere(wFitted !== [...keys].sort().join());
   } catch (e) {
-    const d = 0.012, f = document.createElement("iframe");
-    f.title = name + "님 위치 지도"; f.loading = "lazy";
-    f.src = "https://www.openstreetmap.org/export/embed.html?bbox=" + [lng - d, lat - d * 0.8, lng + d, lat + d * 0.8].join("%2C") + "&layer=mapnik&marker=" + lat + "%2C" + lng;
-    box.replaceChildren(f); wMap = null;
+    const p = points[0], d = 0.012, f = document.createElement("iframe");
+    f.title = "위치 지도"; f.loading = "lazy";
+    f.src = "https://www.openstreetmap.org/export/embed.html?bbox=" + [p.lng - d, p.lat - d * 0.8, p.lng + d, p.lat + d * 0.8].join("%2C") + "&layer=mapnik&marker=" + p.lat + "%2C" + p.lng;
+    box.replaceChildren(f); wMap = null; wMarkers = {};
+  }
+}
+function fitWhere(force) {
+  if (!wMap || !window.L) return;
+  const ms = Object.values(wMarkers); if (!ms.length) return;
+  const b = L.latLngBounds(ms.map((m) => m.getLatLng()));
+  if (force) {
+    wFitted = Object.keys(wMarkers).sort().join();
+    if (ms.length === 1) wMap.setView(b.getCenter(), 15, { animate: false });
+    else wMap.fitBounds(b.pad(0.3), { maxZoom: 15, animate: false });
+  } else if (!wMap.getBounds().pad(-0.1).contains(b)) {
+    if (ms.length === 1) wMap.panTo(b.getCenter()); else wMap.fitBounds(b.pad(0.3), { maxZoom: 15 });
   }
 }
 function drawWhere() {
@@ -3578,7 +3597,6 @@ function drawWhere() {
     const key = theirs.lat + "," + theirs.lng;
     if (key !== whereMapKey) {
       whereMapKey = key;
-      showWhereMap(theirs.lat, theirs.lng, name);
       $("whereKakao").href = "https://map.kakao.com/link/map/" + encodeURIComponent(name) + "," + theirs.lat + "," + theirs.lng;
       $("whereApple").href = "https://maps.apple.com/?ll=" + theirs.lat + "," + theirs.lng + "&q=" + encodeURIComponent(name);
     }
@@ -3587,8 +3605,20 @@ function drawWhere() {
     them.textContent = !(o && o.locOn)
       ? name + "님이 아직 위치 보내기를 켜지 않았어요. " + name + "님 공책에서도 '내 위치 보내기'를 켜야 보여요."
       : name + "님 위치를 기다리는 중이에요.";
-    $("whereMap").hidden = true; $("whereLinks").hidden = true; whereMapKey = "";
-    if (wMap) { try { wMap.remove(); } catch (e) {} wMap = null; wMarker = null; }
+    $("whereLinks").hidden = true; whereMapKey = "";
+  }
+  // 지도: 그분 위치나 내 위치 중 하나라도 있으면 보여 줌
+  const meNow = myLoc || (on && locLastSent ? locLastSent : null);
+  const pts = [];
+  if (theirs) pts.push({ key: "them", lat: theirs.lat, lng: theirs.lng, name, color: "#E0567A" });
+  if (meNow) pts.push({ key: "me", lat: meNow.lat, lng: meNow.lng, name: "나", color: "#3D52B8" });
+  const mk = pts.map((p) => p.key + p.lat + "," + p.lng).join("|");
+  if (pts.length) {
+    $("whereMap").hidden = false;
+    if (mk !== whereMapPts) { whereMapPts = mk; showWhereMap(pts); }
+  } else {
+    $("whereMap").hidden = true; whereMapPts = "";
+    if (wMap) { try { wMap.remove(); } catch (e) {} wMap = null; wMarkers = {}; }
     $("whereMap").replaceChildren();
   }
   $("whereMe").textContent = on
