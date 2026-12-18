@@ -291,6 +291,8 @@ body.locked .toast { display: none; }
 .badge-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 0.92rem; }
 .badge-row > div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .badge-row .ghost { flex: none; }
+.rename-row { align-items: flex-end; }
+.rename-row input { width: 100%; margin-top: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--ink); padding: 8px 10px; font: inherit; font-size: 1rem; }
 .ntfy-more { margin: 4px 0 10px; }
 .ntfy-more summary { cursor: pointer; font-size: 0.85rem; color: var(--ink-soft); padding: 6px 0; }
 .bell-opts { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 10px; margin: 0; display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; }
@@ -635,6 +637,15 @@ button.chat-photo { background: transparent; padding: 0; }
 
     <!-- 알림 설정 (ntfy) -->
     <section class="card bell" id="bellPanel" hidden>
+      <h2 class="bell-h">내 이름</h2>
+      <form class="badge-row rename-row" id="renameForm">
+        <div style="flex:1;min-width:0">
+          <b>✏️ 공책에서 불리는 이름</b>
+          <p class="bell-p">바꾸면 두 분 화면 모두에서 바로 바뀌어요.</p>
+          <input id="renameIn" maxlength="20" autocomplete="off" data-lpignore="true" data-1p-ignore data-form-type="other" aria-label="새 이름">
+        </div>
+        <button type="submit" class="ghost" id="renameSave" disabled>바꾸기</button>
+      </form>
       <h2 class="bell-h">잠금</h2>
       <div class="badge-row">
         <div>
@@ -1467,6 +1478,21 @@ $("nameBox").addEventListener("submit", async (e) => {
   try { await setDoc(doc(db, "people", me.uid), { name: n }, { merge: true }); } catch (err) { toast("이름을 저장하지 못했어요."); }
 });
 
+// ---- 이름 바꾸기 (설정) ----
+function drawRename() { if (!me) return; const n = nameOf(me.uid) || ""; if (document.activeElement !== $("renameIn")) $("renameIn").value = n; $("renameSave").disabled = true; }
+$("renameIn").addEventListener("input", () => { const v = $("renameIn").value.trim(); $("renameSave").disabled = !v || v === nameOf(me.uid); });
+$("renameForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const n = $("renameIn").value.trim(); if (!n || !me) return;
+  $("renameSave").disabled = true;
+  try {
+    await setDoc(doc(db, "people", me.uid), { name: n }, { merge: true });
+    if (people[me.uid]) people[me.uid].name = n;
+    $("meName").textContent = n + " 님"; $("renameIn").blur(); drawRename(); render();
+    toast("이름을 '" + n + "'(으)로 바꿨어요", 2500);
+  } catch (err) { $("renameSave").disabled = false; toast(saveErr(err, "이름을 바꾸지"), 5000); }
+});
+
 // ---- 사진 줄이기: 휴대폰 사진을 긴 쪽 1600px 안쪽, 약 0.7MB 이하로 ----
 function loadImage(file) {
   return new Promise((res, rej) => {
@@ -1562,7 +1588,7 @@ $("bellBtn").addEventListener("click", async () => {
   $("bellPanel").hidden = !open;
   $("bellBtn").setAttribute("aria-expanded", String(open));
   $("bellBtn").textContent = open ? "닫기" : "설정";
-  if (open) { drawBadgeState(); drawLockState(); drawBgState(); await ensureTopic(); drawBell(); $("bellPanel").scrollIntoView({ behavior: "smooth", block: "start" }); }
+  if (open) { drawRename(); drawBadgeState(); drawLockState(); drawBgState(); await ensureTopic(); drawBell(); $("bellPanel").scrollIntoView({ behavior: "smooth", block: "start" }); }
 });
 $("copyTopic").addEventListener("click", async () => {
   const t = myP().ntfyTopic; if (!t) return;
