@@ -1,6 +1,6 @@
 {
-  "name": "우리 둘의 공책",
-  "short_name": "우리 공책",
+  "name": "노트",
+  "short_name": "노트",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

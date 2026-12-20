@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="우리 공책">
+<meta name="apple-mobile-web-app-title" content="노트">
 <meta name="theme-color" content="#F2F4F8">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<title>우리 둘의 공책</title>
+<title>노트</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Noto+Sans+KR:wght@400;500;700&family=VT323&display=swap">
 <style>
@@ -600,7 +600,7 @@ button.chat-photo { background: transparent; padding: 0; }
 <div class="wrap">
   <header>
     <div>
-      <h1>우리 둘의 공책</h1>
+      <h1>노트</h1>
       <p class="sub">하루 있었던 일, 하고 싶은 말을 적어 두면 서로 읽을 수 있어요.</p>
     </div>
     <div class="who" id="who" hidden><span id="meName"></span><button type="button" class="ghost" id="bellBtn" aria-expanded="false">설정</button><button type="button" class="ghost" id="logout">나가기</button></div>
@@ -690,7 +690,7 @@ button.chat-photo { background: transparent; padding: 0; }
       <div class="badge-row" id="badgeRow">
         <div>
           <b>이 기기로 바로 알림 받기</b>
-          <p class="bell-p" id="badgeState">공책이 닫혀 있어도 "우리 공책" 이름으로 알림이 오고, 앱 아이콘에 숫자가 쌓여요.</p>
+          <p class="bell-p" id="badgeState">공책이 닫혀 있어도 "노트" 이름으로 알림이 오고, 앱 아이콘에 숫자가 쌓여요.</p>
         </div>
         <button type="button" class="ghost" id="badgeBtn">켜기</button>
       </div>
@@ -897,7 +897,7 @@ button.chat-photo { background: transparent; padding: 0; }
 <div class="lock" id="lockScreen" role="dialog" aria-modal="true" aria-label="공책 잠금" hidden>
   <div class="lock-box">
     <div class="lock-icon" aria-hidden="true"></div>
-    <p class="lock-title">우리 둘의 공책</p>
+    <p class="lock-title">노트</p>
     <p class="lock-sub" id="lockMsg">잠겨 있어요</p>
     <button type="button" class="primary" id="unlockBtn">Face ID로 열기</button>
     <button type="button" class="lock-help" id="lockHelpBtn">Face ID가 안 되나요?</button>
@@ -1059,7 +1059,7 @@ function alertPerson(msg) {
   if (document.visibilityState !== "visible") {
     clearInterval(titleTimer);
     let flip = false;
-    titleTimer = setInterval(() => { document.title = (flip = !flip) ? "🔔 " + msg : "우리 둘의 공책"; }, 1500);
+    titleTimer = setInterval(() => { document.title = (flip = !flip) ? "🔔 " + msg : "노트"; }, 1500);
   }
 }
 document.addEventListener("visibilitychange", () => {
@@ -1833,7 +1833,7 @@ function drawBadgeState() {
   const perm = Notification.permission;
   const mine = pushSubsOf(myP()).length;
   if (perm === "granted" && mine) st.textContent = "켜져 있어요. 공책이 닫혀 있어도 알림이 오고 아이콘에 숫자가 쌓여요.";
-  else if (perm === "denied") st.textContent = "알림이 꺼져 있어요. 아이폰 설정 → 알림 → '우리 공책'에서 허용해 주세요.";
+  else if (perm === "denied") st.textContent = "알림이 꺼져 있어요. 아이폰 설정 → 알림 → '노트'(또는 예전 이름 '우리 공책')에서 허용해 주세요.";
   else { btn.hidden = false; st.textContent = "켜기를 누르고 '허용'을 고르면 돼요."; }
 }
 $("badgeBtn").addEventListener("click", async () => {
@@ -1850,7 +1850,7 @@ $("reconnectBtn").addEventListener("click", async () => {
   try { ok = await reconnectPush(); } catch (e) { ok = false; }
   $("reconnectBtn").disabled = false;
   drawBadgeState();
-  if (!ok) { toast("다시 연결하지 못했어요. 아이폰 설정 → 알림 → 우리 공책에서 알림을 허용해 주세요", 5000); return; }
+  if (!ok) { toast("다시 연결하지 못했어요. 아이폰 설정 → 알림 → 노트(또는 우리 공책)에서 알림을 허용해 주세요", 5000); return; }
   toast("새로 연결했어요. 시험 알림을 보내 볼게요", 3000);
   setTimeout(() => $("testPush").click(), 1200);
 });
@@ -1859,13 +1859,13 @@ $("testPush").addEventListener("click", async () => {
   const mine = PUSH_URL ? pushSubsOf(myP()) : [];
   if (mine.length) {
     try {
-      await sendWebPush(mine, { title: "우리 둘의 공책", body: "시험 알림이에요. 이게 보이면 설정 끝!", url: SITE + "#note" });
+      await sendWebPush(mine, { title: "노트", body: "시험 알림이에요. 이게 보이면 설정 끝!", url: SITE + "#note" });
       toast("보냈어요. 알림이 왔는지 확인해 보세요 (안 보이면 알림 센터를 내려 보세요)", 5000);
     } catch (e) { toast(/no device|push 4/.test(String(e && e.message)) ? "이 기기 알림 연결이 끊겨 있어요. 위의 '다시 연결'을 눌러 주세요." : "알림을 보내지 못했어요. 인터넷 연결을 확인해 주세요.", 6000); }
     return;
   }
   const t = await ensureTopic(); drawBell();
-  try { await sendNtfy(t, "우리 둘의 공책", "시험 알림이에요. 이게 보이면 설정 끝!", "bell"); toast("보냈어요. 휴대폰을 확인해 보세요"); }
+  try { await sendNtfy(t, "노트", "시험 알림이에요. 이게 보이면 설정 끝!", "bell"); toast("보냈어요. 휴대폰을 확인해 보세요"); }
   catch (e) { toast("알림을 보내지 못했어요. 인터넷 연결을 확인해 주세요."); }
 });
 
@@ -1909,7 +1909,7 @@ function pushOther(kind, text, where) {
                 reply: "speech_balloon", wish: "star", wishdone: "white_check_mark", answer: "speech_balloon", enter: "wave", react: "heart", mood: "sunny" }[kind];
   // 알림을 누르면 그 화면으로 바로 열림
   const click = SITE + "#" + (area === "chat" ? "chat" : area === "together" ? "together" : "note");
-  const title = showText ? myName + "님이 " + what : "우리 둘의 공책";
+  const title = showText ? myName + "님이 " + what : "노트";
   const viaNtfy = (why) => {
     if (!o.ntfyTopic) { pushLog("휴대폰 알림 실패 (" + why + "), ntfy도 없음"); return; }
     sendNtfy(o.ntfyTopic, title, body, tag, click).then(() => pushLog((why ? "휴대폰 알림 실패 (" + why + ") → " : "") + "ntfy로 보냄")).catch((e) => pushLog("ntfy도 실패: " + (e && e.message)));
@@ -3757,7 +3757,7 @@ function render() {
   $("togetherBadge").textContent = String(togNew);
   $("togetherBadge").hidden = togNew === 0;
   const all = NOTES_ONLY ? total + chatNew : total + chatNew + togNew;
-  if (!titleTimer) document.title = (all ? "(" + all + ") " : "") + "우리 둘의 공책";
+  if (!titleTimer) document.title = (all ? "(" + all + ") " : "") + "노트";
   setIconBadge(all);
 
   const list = $("list");

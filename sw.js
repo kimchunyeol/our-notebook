@@ -37,7 +37,7 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("push", (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch (e) { data = { body: event.data ? event.data.text() : "" }; }
-  const title = data.title || "우리 둘의 공책";
+  const title = data.title || "노트";
   const options = {
     body: data.body || "새 소식이 있어요",
     icon: "icon-192.png",
