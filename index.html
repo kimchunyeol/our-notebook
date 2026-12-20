@@ -293,6 +293,9 @@ body.locked .toast { display: none; }
 .badge-row .ghost { flex: none; }
 .rename-row { align-items: flex-end; }
 .rename-row input { width: 100%; margin-top: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--ink); padding: 8px 10px; font: inherit; font-size: 1rem; }
+.notify-check { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 4px 0 10px; font-size: 0.85rem; line-height: 1.55; }
+.notify-check b { display: block; margin-bottom: 2px; }
+.notify-check .ok { color: #23845A; } .notify-check .bad { color: #C0392B; }
 .ntfy-more { margin: 4px 0 10px; }
 .ntfy-more summary { cursor: pointer; font-size: 0.85rem; color: var(--ink-soft); padding: 6px 0; }
 .bell-opts { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 10px; margin: 0; display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; }
@@ -691,6 +694,7 @@ button.chat-photo { background: transparent; padding: 0; }
         </div>
         <button type="button" class="ghost" id="badgeBtn">켜기</button>
       </div>
+      <div class="notify-check" id="notifyCheck"></div>
       <details class="ntfy-more">
         <summary>다른 방법: ntfy 앱으로 받기 (사파리로 열어서 위 알림을 켤 수 없을 때만)</summary>
         <p class="bell-p" id="ntfyNote">홈 화면에 추가한 공책은 위 "켜기"만 누르면 돼요. 사파리로 여는 경우에는 아이폰이 알림을 주지 않아서, 아래처럼 ntfy 앱으로 받을 수 있어요.</p>
@@ -1759,7 +1763,32 @@ async function sendWebPush(subs, payload) {
   const j = await res.json();
   if (!j.results || !j.results.some((r) => r.status >= 200 && r.status < 300)) throw new Error("no device");
 }
+// 알림 점검: 나와 상대가 알림을 받을 곳이 있는지 한눈에
+function notifyStatusOf(p) {
+  if (!p) return { ok: false, text: "정보를 불러오는 중이에요" };
+  const subs = pushSubsOf(p), off = p.notify && p.notify.off === true;
+  const bits = [];
+  if (off) return { ok: false, text: "🔕 '알림 받기'를 꺼 두었어요" };
+  if (subs.length) {
+    const last = Math.max(...subs.map((x) => x.at || 0));
+    bits.push("📱 휴대폰 " + subs.length + "대에 바로 알림 (마지막 확인 " + ago(last) + ")");
+  }
+  if (p.ntfyTopic) bits.push("🔔 ntfy 앱으로 받기");
+  if (!bits.length) return { ok: false, text: "알림 받을 곳이 없어요 — 홈 화면에 추가한 공책 앱에서 '이 기기로 바로 알림 받기 → 켜기'를 눌러야 해요" };
+  return { ok: true, text: bits.join(" · ") };
+}
+function drawNotifyCheck() {
+  if (!me || !$("notifyCheck")) return;
+  const oid = otherId(), box = $("notifyCheck"); box.replaceChildren();
+  box.append(el("b", null, "알림 점검"));
+  for (const [uid, label] of [[me.uid, "나"], [oid, oid ? nameOf(oid) + "님" : "상대"]]) {
+    const st = notifyStatusOf(uid ? people[uid] : null);
+    const line = el("div"); line.append(el("span", st.ok ? "ok" : "bad", st.ok ? "✓ " : "✗ "), label + ": " + st.text);
+    box.append(line);
+  }
+}
 function drawBadgeState() {
+  drawNotifyCheck();
   const btn = $("badgeBtn"), st = $("badgeState");
   btn.hidden = true;
   if (!pushSupported) {
