@@ -1909,13 +1909,16 @@ function pushOther(kind, text, where) {
                 reply: "speech_balloon", wish: "star", wishdone: "white_check_mark", answer: "speech_balloon", enter: "wave", react: "heart", mood: "sunny" }[kind];
   // 알림을 누르면 그 화면으로 바로 열림
   const click = SITE + "#" + (area === "chat" ? "chat" : area === "together" ? "together" : "note");
-  const title = showText ? myName + "님이 " + what : "노트";
+  // 알림 맨 위에는 아이폰이 앱 이름(홈 화면 아이콘 이름)을 붙여 주므로, 제목에 앱 이름을 또 넣지 않음
+  //  → "우리 공책 / 메시지 도착" 처럼 두 줄로 깔끔하게
+  const title = showText ? myName + "님이 " + what : body;
+  const pushBody = showText ? body : "";
   const viaNtfy = (why) => {
     if (!o.ntfyTopic) { pushLog("휴대폰 알림 실패 (" + why + "), ntfy도 없음"); return; }
-    sendNtfy(o.ntfyTopic, title, body, tag, click).then(() => pushLog((why ? "휴대폰 알림 실패 (" + why + ") → " : "") + "ntfy로 보냄")).catch((e) => pushLog("ntfy도 실패: " + (e && e.message)));
+    sendNtfy(o.ntfyTopic, title, pushBody || title, tag, click).then(() => pushLog((why ? "휴대폰 알림 실패 (" + why + ") → " : "") + "ntfy로 보냄")).catch((e) => pushLog("ntfy도 실패: " + (e && e.message)));
   };
   // 상대가 "이 기기로 바로 알림 받기"를 켰으면 웹 푸시로, 실패하면 ntfy로
-  if (webSubs.length) sendWebPush(webSubs, { title, body, url: click }).then((r) => pushLog("휴대폰 알림 보냄 ✓ " + (r || ""))).catch((e) => viaNtfy(e && e.message));
+  if (webSubs.length) sendWebPush(webSubs, { title, body: pushBody, url: click }).then((r) => pushLog("휴대폰 알림 보냄 ✓ " + (r || ""))).catch((e) => viaNtfy(e && e.message));
   else viaNtfy("");
 }
 

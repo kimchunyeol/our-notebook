@@ -37,9 +37,9 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("push", (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch (e) { data = { body: event.data ? event.data.text() : "" }; }
-  const title = data.title || "노트";
+  const title = data.title || "새 소식이 있어요";
   const options = {
-    body: data.body || "새 소식이 있어요",
+    body: typeof data.body === "string" ? data.body : "새 소식이 있어요",   // 빈 내용이면 제목 한 줄만
     icon: "icon-192.png",
     badge: "icon-192.png",
     data: { url: data.url || self.registration.scope },
