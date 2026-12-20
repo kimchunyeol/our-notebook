@@ -1785,7 +1785,9 @@ async function sendWebPush(subs, payload) {
   const res = await fetch(PUSH_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ subs, payload }) });
   if (!res.ok) throw new Error("push " + res.status);
   const j = await res.json();
-  if (!j.results || !j.results.some((r) => r.status >= 200 && r.status < 300)) throw new Error("no device");
+  const codes = (j.results || []).map((r) => r.status).join(",");
+  if (!j.results || !j.results.some((r) => r.status >= 200 && r.status < 300)) throw new Error("no device [" + codes + "]");
+  return "[" + codes + "]";
 }
 // 알림 점검: 나와 상대가 알림을 받을 곳이 있는지 한눈에
 function notifyStatusOf(p) {
@@ -1810,6 +1812,8 @@ function drawNotifyCheck() {
     const line = el("div"); line.append(el("span", st.ok ? "ok" : "bad", st.ok ? "✓ " : "✗ "), label + ": " + st.text);
     box.append(line);
   }
+  let lg = null; try { lg = JSON.parse(localStorage.getItem("nb-push-log") || "null"); } catch (e) {}
+  if (lg) box.append(el("div", null, "📤 마지막으로 보낸 알림 (" + fmtTime(lg.t) + "): " + lg.msg));
 }
 function drawBadgeState() {
   drawNotifyCheck();
@@ -1863,18 +1867,21 @@ $("testPush").addEventListener("click", async () => {
 
 // 상대에게 알림 보내기 — 상대가 지금 공책을 보고 있으면 보내지 않음
 // where: 반응 알림일 때 "chat"(대화) 또는 "note"(공책)
+// 마지막으로 보낸 알림이 어떻게 됐는지 기억 (설정의 알림 점검에 보여 줌)
+function pushLog(msg) { try { localStorage.setItem("nb-push-log", JSON.stringify({ t: Date.now(), msg })); } catch (e) {} if (!$("bellPanel").hidden) drawNotifyCheck(); }
 function pushOther(kind, text, where) {
-  const oid = otherId(); if (!oid) return;
+  const oid = otherId(); if (!oid) { pushLog("상대를 찾지 못해서 안 보냄"); return; }
   const o = people[oid];
+  if (!o) { pushLog("상대 정보를 아직 못 불러와서 안 보냄"); return; }
   const webSubs = PUSH_URL ? pushSubsOf(o) : [];
-  if (!o.ntfyTopic && !webSubs.length) return;
+  if (!o.ntfyTopic && !webSubs.length) { pushLog("상대에게 알림 받을 곳이 없어서 안 보냄"); return; }
   const prefs = { msg: true, note: true, enter: true, preview: false, ...(o.notify || {}) };
-  if (prefs.off === true) return;   // 상대가 "알림 받기"를 꺼 두었으면 보내지 않음
+  if (prefs.off === true) { pushLog("상대가 '알림 받기'를 꺼 두어서 안 보냄"); return; }   // 상대가 "알림 받기"를 꺼 두었으면 보내지 않음
   // 어느 화면 소식인지: 대화(msg·beep·voice), 함께(wish), 나머지는 공책
   const area = kind === "react" ? where : (["msg", "beep", "voice"].includes(kind) ? "chat" : (kind === "wish" || kind === "answer") ? "together" : "note");
   if (kind === "enter") { if (prefs.enterV2 === false) return; }
-  else if (area === "chat" ? !prefs.msg : !prefs.note) return;
-  if (isHere(o)) return;   // 지금 보고 있으면 화면 안내로 충분
+  else if (area === "chat" ? !prefs.msg : !prefs.note) { pushLog("상대가 이 종류 알림을 꺼 두어서 안 보냄"); return; }
+  if (isHere(o)) { pushLog("상대가 지금 공책을 보고 있어서 안 보냄 (" + Math.round((Date.now() - tms(o.lastActive)) / 1000) + "초 전 확인)"); return; }   // 지금 보고 있으면 화면 안내로 충분
   const myName = nameOf(me.uid);
   const what = {
     msg: "메시지를 보냈어요",
@@ -1899,10 +1906,13 @@ function pushOther(kind, text, where) {
   // 알림을 누르면 그 화면으로 바로 열림
   const click = SITE + "#" + (area === "chat" ? "chat" : area === "together" ? "together" : "note");
   const title = showText ? myName + "님이 " + what : "우리 둘의 공책";
-  const viaNtfy = () => { if (o.ntfyTopic) sendNtfy(o.ntfyTopic, title, body, tag, click).catch(() => {}); };
+  const viaNtfy = (why) => {
+    if (!o.ntfyTopic) { pushLog("휴대폰 알림 실패 (" + why + "), ntfy도 없음"); return; }
+    sendNtfy(o.ntfyTopic, title, body, tag, click).then(() => pushLog((why ? "휴대폰 알림 실패 (" + why + ") → " : "") + "ntfy로 보냄")).catch((e) => pushLog("ntfy도 실패: " + (e && e.message)));
+  };
   // 상대가 "이 기기로 바로 알림 받기"를 켰으면 웹 푸시로, 실패하면 ntfy로
-  if (webSubs.length) sendWebPush(webSubs, { title, body, url: click }).catch(viaNtfy);
-  else viaNtfy();
+  if (webSubs.length) sendWebPush(webSubs, { title, body, url: click }).then((r) => pushLog("휴대폰 알림 보냄 ✓ " + (r || ""))).catch((e) => viaNtfy(e && e.message));
+  else viaNtfy("");
 }
 
 // ================= 삐삐 =================
