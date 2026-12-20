@@ -1042,7 +1042,7 @@ function checkComings() {
     const now = isHere(p), before = wasHere[id];
     if (presenceReady && before !== undefined && now !== before) {
       // 상대가 들어오면 안내 (나갈 때는 안내 없음)
-      // "들어왔어요" 안내는 띄우지 않음
+      if (now) alertPerson(p.name + "님이 공책에 들어왔어요");
     }
     wasHere[id] = now;
   }
@@ -1590,7 +1590,7 @@ function drawBell() {
   drawNotifyMaster();
   // "상대가 들어왔을 때" 알림 칸 (두 분 모두)
   const other = otherId();
-  $("optEnterRow").hidden = true;   // "들어왔어요" 알림은 없앴으니 칸도 숨김
+  $("optEnterRow").hidden = false;
   $("optEnterText").textContent = (other ? nameOf(other) + "님이" : "상대가") + " 공책에 들어왔을 때";
   $("optEnter").checked = p.enterV2 !== false;
   const oid = otherId();
@@ -2543,8 +2543,8 @@ function maybePushEnter() {
   if (enterChecked || !me || document.visibilityState !== "visible" || !otherId() || isLocked()) return;
   enterChecked = true;
   let last = 0; try { last = Number(localStorage.getItem(LAST_KEY)) || 0; } catch (e) {}
-  // "들어왔어요" 휴대폰 알림(소리 나는 알림)은 보내지 않음 — 공책 안의 조용한 안내와 초록 점만 남김
-  void last;
+  // 10분 넘게 비웠다가 들어오면 상대 휴대폰에 알림
+  if (Date.now() - last > 10 * 60 * 1000) pushOther("enter");
   try { localStorage.setItem(LAST_KEY, String(Date.now())); } catch (e) {}
 }
 function stampLastOpen() { try { localStorage.setItem(LAST_KEY, String(Date.now())); } catch (e) {} }
