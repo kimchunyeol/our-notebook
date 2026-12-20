@@ -695,6 +695,13 @@ button.chat-photo { background: transparent; padding: 0; }
         <button type="button" class="ghost" id="badgeBtn">켜기</button>
       </div>
       <div class="notify-check" id="notifyCheck"></div>
+      <div class="badge-row" id="reconnectRow">
+        <div>
+          <b>🔄 알림 다시 연결하기</b>
+          <p class="bell-p">위에 ✓가 있는데도 알림이 안 오면 눌러 주세요. 이 기기의 알림 연결을 새로 만들어요.</p>
+        </div>
+        <button type="button" class="ghost" id="reconnectBtn">다시 연결</button>
+      </div>
       <details class="ntfy-more">
         <summary>다른 방법: ntfy 앱으로 받기 (사파리로 열어서 위 알림을 켤 수 없을 때만)</summary>
         <p class="bell-p" id="ntfyNote">홈 화면에 추가한 공책은 위 "켜기"만 누르면 돼요. 사파리로 여는 경우에는 아이폰이 알림을 주지 않아서, 아래처럼 ntfy 앱으로 받을 수 있어요.</p>
@@ -1703,6 +1710,21 @@ async function enablePush(fromButton) {
   }
   return true;
 }
+// 알림 다시 연결: 아이폰이 예전 연결을 끊어 버렸을 때를 위해, 연결을 지우고 새로 만듦
+async function reconnectPush() {
+  if (!pushSupported || !PUSH_URL || !me) return false;
+  if ((await Notification.requestPermission()) !== "granted") return false;
+  const reg = swReg || await navigator.serviceWorker.ready;
+  const old = await reg.pushManager.getSubscription();
+  let oldId = null;
+  if (old) { oldId = subId(old.endpoint); try { await old.unsubscribe(); } catch (e) {} }
+  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(VAPID_PUBLIC) });
+  const j = sub.toJSON(), id = subId(j.endpoint);
+  const ch = { ["pushSubs." + id]: { endpoint: j.endpoint, keys: j.keys, at: Date.now() } };
+  if (oldId && oldId !== id) ch["pushSubs." + oldId] = deleteField();
+  await updateDoc(doc(db, "people", me.uid), ch);
+  return true;
+}
 let pushChecked = false;
 // ===== 공책만 쓰기: 숨겨 둔 기록을 영구 삭제 (각자 자기가 쓴 것만 지울 수 있어서, 두 분 각자 공책을 열 때 한 번씩) =====
 // 지우는 것: 대화 메시지·대화 사진·스티커, 음성 메시지, 반응, 함께 하고 싶은 것과 체크(사진 포함), 오늘의 질문 답,
@@ -1813,6 +1835,17 @@ $("badgeBtn").addEventListener("click", async () => {
   toast(ok ? "이 기기로 알림을 받아요" : "켜지 못했어요. 알림을 허용했는지 확인해 주세요", 3500);
 });
 
+$("reconnectBtn").addEventListener("click", async () => {
+  if (!pushSupported) { toast("홈 화면에 추가한 공책 앱에서만 할 수 있어요", 3500); return; }
+  $("reconnectBtn").disabled = true;
+  let ok = false;
+  try { ok = await reconnectPush(); } catch (e) { ok = false; }
+  $("reconnectBtn").disabled = false;
+  drawBadgeState();
+  if (!ok) { toast("다시 연결하지 못했어요. 아이폰 설정 → 알림 → 우리 공책에서 알림을 허용해 주세요", 5000); return; }
+  toast("새로 연결했어요. 시험 알림을 보내 볼게요", 3000);
+  setTimeout(() => $("testPush").click(), 1200);
+});
 $("testPush").addEventListener("click", async () => {
   // "이 기기로 바로 알림 받기"를 켠 기기가 있으면 그쪽으로, 없으면 ntfy로
   const mine = PUSH_URL ? pushSubsOf(myP()) : [];
@@ -1820,7 +1853,7 @@ $("testPush").addEventListener("click", async () => {
     try {
       await sendWebPush(mine, { title: "우리 둘의 공책", body: "시험 알림이에요. 이게 보이면 설정 끝!", url: SITE + "#note" });
       toast("보냈어요. 알림이 왔는지 확인해 보세요 (안 보이면 알림 센터를 내려 보세요)", 5000);
-    } catch (e) { toast("알림을 보내지 못했어요. 인터넷 연결을 확인해 주세요."); }
+    } catch (e) { toast(/no device|push 4/.test(String(e && e.message)) ? "이 기기 알림 연결이 끊겨 있어요. 위의 '다시 연결'을 눌러 주세요." : "알림을 보내지 못했어요. 인터넷 연결을 확인해 주세요.", 6000); }
     return;
   }
   const t = await ensureTopic(); drawBell();
