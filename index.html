@@ -994,8 +994,9 @@ function readChip(l) {
 
 // ---- 지금 들어와 있는지 (접속 표시) ----
 // 공책을 보고 있는 동안 1분마다 "여기 있어요"를 기록하고, 닫으면 "나갔어요"를 기록
-const BEAT_MS = 60 * 1000;
-const isHere = (p) => !!(p && p.here && p.lastActive && Date.now() - tms(p.lastActive) < 3 * BEAT_MS);
+// 20초마다 기록, 45초 넘게 소식이 없으면 "안 보고 있음" → 공책을 닫은 뒤 알림이 늦게 오지 않게
+const BEAT_MS = 20 * 1000;
+const isHere = (p) => !!(p && p.here && p.lastActive && Date.now() - tms(p.lastActive) < 45 * 1000);
 let beatTimer = null;
 // Face ID 잠금 화면이 떠 있는 동안은 "들어온 것"으로 치지 않음
 function isLocked() { const l = document.getElementById("lockScreen"); return !!l && !l.hidden; }
@@ -1009,6 +1010,7 @@ function heartbeat() {
   beatTimer = setInterval(() => { if (me && document.visibilityState === "visible" && !isLocked()) write(true); }, BEAT_MS);
   heartbeat.write = write;
 }
+window.addEventListener("pagehide", () => { if (me && heartbeat.write) heartbeat.write(false); });
 document.addEventListener("visibilitychange", () => {
   if (!me || !heartbeat.write) return;
   if (document.visibilityState === "hidden") { heartbeat.write(false); return; }
