@@ -957,7 +957,23 @@ const nameOf = (uid) => (people[uid] && people[uid].name) || (uid === me?.uid ? 
 // ---- 읽음 표시 (이 기기에만 저장) ----
 const seenKey = () => "nb-seen-" + me.uid;
 function loadSeen() { try { return Number(localStorage.getItem(seenKey())) || 0; } catch (e) { return 0; } }
-function markSeenNow() { if (!me) return; try { localStorage.setItem(seenKey(), String(Date.now())); } catch (e) {} }
+function markSeenNow() { if (!me) return; try { localStorage.setItem(seenKey(), String(Date.now())); } catch (e) {} saveSeenRemote(true); }
+// 읽음 기록을 Firebase에도 저장 → 북마크를 지웠다 다시 만들거나 다른 기기에서 열어도 이어짐
+let seenRemoteAt = 0, remoteSeenApplied = false;
+function saveSeenRemote(force) {
+  if (!me || !remoteSeenApplied || isLocked() || document.visibilityState === "hidden" && !force) return;   // 먼저 저장된 기록을 받아 합친 뒤에만 저장
+  if (!force && Date.now() - seenRemoteAt < 30000) return;
+  seenRemoteAt = Date.now();
+  setDoc(doc(db, "people", me.uid), { notesSeenAt: Date.now(), notesRead: [...readIds].slice(-500) }, { merge: true }).catch(() => {});
+}
+// 내 정보가 처음 도착하면 Firebase에 있던 읽음 기록을 이 기기 기록과 합침
+function applyRemoteSeen() {
+  if (remoteSeenApplied || !me || !people[me.uid]) return;
+  remoteSeenApplied = true;
+  const p = people[me.uid];
+  if (p.notesSeenAt && p.notesSeenAt > seenBefore) { seenBefore = p.notesSeenAt; try { localStorage.setItem(seenKey(), String(Math.max(loadSeen(), p.notesSeenAt))); } catch (e) {} }
+  if (Array.isArray(p.notesRead)) { p.notesRead.forEach((id) => readIds.add(id)); try { localStorage.setItem(readKey(), JSON.stringify([...readIds].slice(-500))); } catch (e) {} }
+}
 // 공책을 닫거나 다른 앱으로 넘어갈 때 "여기까지 읽음"으로 기록
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") markSeenNow(); });
 window.addEventListener("pagehide", markSeenNow);
@@ -965,7 +981,7 @@ window.addEventListener("pagehide", markSeenNow);
 let readIds = new Set();
 const readKey = () => "nb-read-" + me.uid;
 function loadRead() { try { readIds = new Set(JSON.parse(localStorage.getItem(readKey()) || "[]")); } catch (e) { readIds = new Set(); } }
-function saveRead() { try { localStorage.setItem(readKey(), JSON.stringify([...readIds].slice(-500))); } catch (e) {} }
+function saveRead() { try { localStorage.setItem(readKey(), JSON.stringify([...readIds].slice(-500))); } catch (e) {} saveSeenRemote(true); }
 // 확인한 숫자: 탭을 눌러 본 글·답글 id → 탭 숫자에서만 빠짐 (표시는 남음)
 const ackIds = new Set();
 // 타임캡슐: openAt(열리는 시각, ms)이 있는 글. 열리기 전에는 상대에게 봉투만 보임
@@ -1014,7 +1030,7 @@ function heartbeat() {
   const write = (here, leftBy) => setDoc(doc(db, "people", me.uid),
     { here, leftBy: here ? "" : (leftBy || "close"), lastActive: serverTimestamp() }, { merge: true }).catch(() => {});
   if (document.visibilityState === "visible" && !isLocked()) write(true);
-  beatTimer = setInterval(() => { if (me && document.visibilityState === "visible" && !isLocked()) write(true); }, BEAT_MS);
+  beatTimer = setInterval(() => { if (me && document.visibilityState === "visible" && !isLocked()) { write(true); saveSeenRemote(false); } }, BEAT_MS);
   heartbeat.write = write;
 }
 window.addEventListener("pagehide", () => { if (me && heartbeat.write) heartbeat.write(false); });
@@ -1341,7 +1357,7 @@ function startSession(u) {
   loadBgCache();   // 지난번 배경을 바로 보여 주고, 새 정보가 오면 맞춤
   // 로그인하면 비밀번호 칸을 없애서 암호 자동완성 창이 다시 뜨지 않게 함
   const lb = $("loginBox"); if (lb) { $("pw").value = ""; lb.remove(); }
-  seenBefore = loadSeen(); loadRead();
+  seenBefore = loadSeen(); loadRead(); remoteSeenApplied = false;
   $("who").hidden = false;
 
   let firstPeople = true;
@@ -1350,6 +1366,7 @@ function startSession(u) {
     $("meName").textContent = nameOf(u.uid) + " 님";
     // "처음 들어왔어요" 안내는 없앰 — 들어올 때 안내는 drawPresence에서만
     firstPeople = false;
+    applyRemoteSeen();
     drawPresence();
     drawTyping();
     syncBg();
