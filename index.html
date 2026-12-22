@@ -1380,7 +1380,7 @@ function startSession(u) {
       show("app");
       if (firstShow) { setView(view); setTimeout(() => locTick(true), 800); }
       else {
-        render();
+        render(true);
         // 대화 목록에 보이는 것(이름, 읽음 표시)이 바뀐 경우에만 다시 그림
         const key = Object.entries(people).map(([id, p]) => id + ":" + (p.name || "") + ":" + (p.chatReadAt ? tms(p.chatReadAt) : 0)).sort().join("|");
         if (key !== lastChatKey) { lastChatKey = key; renderChat(); } else syncChatHead();
@@ -2474,6 +2474,7 @@ function renderTogether() {
 // reactions 문서 하나 = 한 사람이 한 글/메시지에 남긴 반응 하나. 문서 이름: 대상id_사람uid
 const EMOJIS = ["❤️", "😂", "👍", "😢", "😮", "🙏"];
 let reactions = {};          // 대상 id → [{author, emoji}]
+let lastListKey = "";
 const reactsOn = (target) => reactions[target] || [];
 const myReactOn = (target) => { const r = reactsOn(target).find((x) => x.author === me.uid); return r ? r.emoji : null; };
 async function react(target, where, emoji) {
@@ -3751,7 +3752,7 @@ function drawWhere() {
 }
 setInterval(() => { if (me && view === "together" && document.visibilityState === "visible") drawWhere(); }, 15000);
 
-function render() {
+function render(fromPeople) {
   if (!me) return;
 
   // 안 읽은 수
@@ -3781,6 +3782,20 @@ function render() {
   setIconBadge(all);
 
   const list = $("list");
+  // 글 목록은 바뀐 게 있을 때만 다시 그림 (상대 접속·입력 중 기록이 올 때마다 다시 그리면 답글 쓰던 키보드가 끊겨요)
+  const oidL = otherId(), pO = oidL ? people[oidL] || {} : {};
+  const listKey = [filter, loaded, letters.length, letters.map((l) => l.id + ":" + tms(l.updatedAt || l.createdAt) + ":" + (isSealed(l) ? 1 : 0)).join(","),
+    replies.map((r) => r.id).join(","), Object.keys(reactions).length + ":" + Object.values(reactions).reduce((n, a) => n + a.length, 0),
+    [...openIds].join(","), readIds.size, ackIds.size, seenBefore, nameOf(me.uid), oidL ? nameOf(oidL) : "",
+    Object.keys(pO.lettersRead || {}).length, fmtDay(Date.now()), editingId, confirmId].join("|");
+  const act = document.activeElement;
+  const typingInList = act && list.contains(act) && /^(INPUT|TEXTAREA)$/.test(act.tagName);
+  if (fromPeople === true && listKey === lastListKey) return;   // 접속·입력 중 같은 기록만 바뀌었으면 목록은 그대로
+  if (typingInList) {   // 답글을 쓰는 중이면 다 쓰고(칸을 벗어나고) 나서 다시 그림
+    if (!act._deferRender) { act._deferRender = true; act.addEventListener("blur", () => setTimeout(render, 0), { once: true }); }
+    return;
+  }
+  lastListKey = listKey;
   // 다시 그려도 쓰던 답글이 지워지지 않게 보관
   const keep = {}; list.querySelectorAll(".reply-form input").forEach((i) => { if (i.value) keep[i.id] = i.value; });
   const focusId = document.activeElement && document.activeElement.id;
