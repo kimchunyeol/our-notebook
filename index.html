@@ -1092,7 +1092,7 @@ function drawPresence() {
   const p = other && other[1];
   if (p && isHere(p)) {
     box.hidden = false; box.classList.add("on");
-    $("presenceText").textContent = p.name + "님이 지금 공책을 보고 있어요";
+    $("presenceText").textContent = p.name + "님 접속 중";
   } else {
     box.hidden = true; box.classList.remove("on");
   }
@@ -2702,7 +2702,7 @@ function syncChatHead() {
   const oid = otherId();
   const p = oid ? people[oid] : null;
   const md = p ? todayMood(p) : null;
-  $("chatWho").textContent = p ? (p.name + (md ? " " + md.emoji : "") + (isTyping(p) ? " · 입력 중…" : isHere(p) ? " · 지금 보고 있어요" : "")) : "대화";
+  $("chatWho").textContent = p ? (p.name + (md ? " " + md.emoji : "") + (isTyping(p) ? " · 입력 중…" : isHere(p) ? " · 접속 중" : "")) : "대화";
   $("chatDot").classList.toggle("on", !!(p && isHere(p)));
 }
 
