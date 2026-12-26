@@ -661,7 +661,7 @@ button.chat-photo { background: transparent; padding: 0; }
       <div class="badge-row">
         <div>
           <b>🔔 대화창 소리</b>
-          <p class="bell-p">대화창을 보고 있을 때 메시지를 보내면 "뿅", 받으면 "띠링" 소리가 나요. 아이폰 무음 모드에서는 안 나요. 이 기기에만 적용돼요.</p>
+          <p class="bell-p">대화창을 보고 있을 때 메시지를 보내면 "뿅", 받으면 "띠링" 소리가 나요. 소리를 끄면 받을 때 진동으로 알려요. 아이폰 무음 모드에서는 안 나요. 이 기기에만 적용돼요.</p>
         </div>
         <button type="button" class="ghost" id="soundToggle">끄기</button>
       </div>
@@ -1493,7 +1493,7 @@ function subscribeMessages(u) {
       for (const c of snap.docChanges()) {
         const m = c.doc.data();
         if (!heard && c.type === "added" && !m.loc && m.author !== u.uid && !c.doc.metadata.hasPendingWrites
-            && view === "chat" && document.visibilityState === "visible") { heard = true; chatSound("in"); }
+            && view === "chat" && document.visibilityState === "visible") { heard = true; chatSound("in"); if (!soundOn()) buzz(); }
         if (c.type === "added" && !m.loc && m.author !== u.uid && !c.doc.metadata.hasPendingWrites
             && (view !== "chat" || document.visibilityState !== "visible")) {
           alertPerson(nameOf(m.author) + ": " + (m.photoId ? "사진을 보냈어요" : m.loc ? "📍 위치 보내기를 " + (m.loc === "on" ? "켰어요" : "껐어요") : m.voiceId ? "🎤 음성 메시지 (" + fmtDur(m.dur || 0) + ")" : m.beep ? "📟 삐삐 " + m.beep + (BEEP_MEANS[m.beep] ? " (" + BEEP_MEANS[m.beep] + ")" : "") : (m.text || "").slice(0, 40)));
@@ -3024,6 +3024,20 @@ function tone(c, freq, start, dur, vol, type = "sine", slideTo) {
   g.gain.exponentialRampToValueAtTime(vol, start + 0.012);
   g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
   o.connect(g); g.connect(c.destination); o.start(start); o.stop(start + dur + 0.02);
+}
+// 진동: 안드로이드는 진동, 아이폰은 '스위치'를 누를 때 나는 짧은 떨림(햅틱)을 빌려 씀 (iOS 18 이상)
+let hapticEl = null;
+function buzz() {
+  try { if (navigator.vibrate && navigator.vibrate([60, 60, 60])) return; } catch (e) {}
+  try {
+    if (!hapticEl) {
+      const lb = document.createElement("label"), inp = document.createElement("input");
+      inp.type = "checkbox"; inp.setAttribute("switch", ""); lb.append(inp);
+      lb.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;pointer-events:none;";
+      lb.setAttribute("aria-hidden", "true"); document.body.append(lb); hapticEl = lb;
+    }
+    hapticEl.click(); setTimeout(() => hapticEl && hapticEl.click(), 120);
+  } catch (e) {}
 }
 function chatSound(kind) {
   if (!soundOn()) return;
